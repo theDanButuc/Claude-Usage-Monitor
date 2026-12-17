@@ -94,6 +94,11 @@ struct ContentView: View {
                 if let data = service.usageData, data.isStale {
                     staleBanner
                 }
+                // Errors used to be shown only when there was no data at all, so a
+                // 429/5xx after a good fetch was invisible.
+                if let msg = service.errorMessage, service.usageData != nil {
+                    errorBanner(msg)
+                }
                 tipsSection
                 barsSection
             }
@@ -200,6 +205,27 @@ struct ContentView: View {
                 .foregroundStyle(.orange)
             Spacer()
             Button("Refresh") { service.refresh() }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.orange)
+                .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.orange.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .font(.system(size: 12))
+            Text(message)
+                .font(.system(size: 11))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Retry") { service.refresh() }
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.orange)
                 .buttonStyle(.plain)

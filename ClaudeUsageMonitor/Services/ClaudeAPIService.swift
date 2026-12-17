@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import os
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ClaudeAPIService — replaces WebScrapingService.
@@ -20,11 +21,21 @@ final class ClaudeAPIService: ObservableObject {
     private let baseURL = "https://claude.ai/api"
     private let urlSession: URLSession
 
+    /// Diagnostics for issue reports. Logs status codes and org choice only —
+    /// never the session key or cookies. View with:
+    ///   log stream --predicate 'subsystem == "ClaudeUsageMonitor"' --info
+    private let log = Logger(subsystem: "ClaudeUsageMonitor", category: "API")
+
     // MARK: - Persisted credentials
 
     var sessionKey: String? {
         get { UserDefaults.standard.string(forKey: "claudeSessionKey") }
-        set { UserDefaults.standard.set(newValue, forKey: "claudeSessionKey") }
+        set {
+            // A new login may belong to a different account: drop the cached
+            // organization so it is resolved again for this key.
+            if newValue != sessionKey { orgId = nil }
+            UserDefaults.standard.set(newValue, forKey: "claudeSessionKey")
+        }
     }
 
     private var orgId: String? {
@@ -54,19 +65,26 @@ final class ClaudeAPIService: ObservableObject {
         isLoading = true
 
         if let existingOrgId = orgId {
-            fetchUsage(sessionKey: key, orgId: existingOrgId)
+            fetchUsage(sessionKey: key, candidates: [existingOrgId], fromCache: true)
         } else {
-            fetchOrgId(sessionKey: key) { [weak self] resolvedOrgId in
-                guard let self else { return }
-                if let id = resolvedOrgId {
-                    self.orgId = id
-                    self.fetchUsage(sessionKey: key, orgId: id)
-                } else {
-                    DispatchQueue.main.async {
-                        self.isLoading = false
-                        self.errorMessage = "Could not fetch organization ID"
-                    }
+            resolveOrganization(sessionKey: key)
+        }
+    }
+
+    /// Looks up the account's organizations and tries them in order of how
+    /// likely they are to be the claude.ai chat org, until one returns usage.
+    private func resolveOrganization(sessionKey key: String) {
+        fetchOrgCandidates(sessionKey: key) { [weak self] candidates, failure in
+            guard let self else { return }
+            if candidates.isEmpty {
+                DispatchQueue.main.async {
+                    self.isLoading = false
+                    if let failure { self.errorMessage = failure }
                 }
+                return
+            }
+            DispatchQueue.main.async {
+                self.fetchUsage(sessionKey: key, candidates: candidates, fromCache: false)
             }
         }
     }
@@ -102,31 +120,58 @@ final class ClaudeAPIService: ObservableObject {
 
     // MARK: - Network calls
 
-    private func fetchOrgId(sessionKey: String, completion: @escaping (String?) -> Void) {
+    /// Returns organization IDs ordered best-first, or an error message.
+    ///
+    /// Accounts can belong to several organizations (personal + team, or an
+    /// API-only org). Taking `orgs.first` could pick one with no claude.ai usage,
+    /// which showed up as an empty panel (issue #6). Orgs listing the "chat"
+    /// capability are tried first. That field name is inferred from the API, not
+    /// documented, so `fetchUsage` still verifies each candidate and falls back
+    /// to the next one.
+    private func fetchOrgCandidates(
+        sessionKey: String,
+        completion: @escaping (_ candidates: [String], _ error: String?) -> Void
+    ) {
         let req = makeRequest(path: "/organizations", sessionKey: sessionKey)
-        urlSession.dataTask(with: req) { [weak self] data, response, _ in
+        urlSession.dataTask(with: req) { [weak self] data, response, error in
             guard let self else { return }
-            let http = response as? HTTPURLResponse
-            if http?.statusCode == 401 || http?.statusCode == 403 {
+            let status = (response as? HTTPURLResponse)?.statusCode
+            self.log.info("GET /organizations → \(status.map(String.init) ?? "no response", privacy: .public)")
+
+            if status == 401 || status == 403 {
                 DispatchQueue.main.async {
                     self.sessionKey = nil
-                    self.orgId = nil
                     self.isLoading = false
                     self.needsLogin = true
                 }
-                completion(nil)
+                completion([], nil)
+                return
+            }
+            if let error {
+                completion([], error.localizedDescription)
+                return
+            }
+            guard let status, status == 200 else {
+                completion([], Self.httpErrorMessage(status: status))
                 return
             }
             guard let data,
-                  http?.statusCode == 200,
                   let orgs = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-                  let first = orgs.first,
-                  let uuid = (first["uuid"] as? String) ?? (first["id"] as? String)
+                  !orgs.isEmpty
             else {
-                completion(nil)
+                completion([], "No organization found for this account")
                 return
             }
-            completion(uuid)
+
+            let withIds: [(id: String, chat: Bool)] = orgs.compactMap { org in
+                guard let id = (org["uuid"] as? String) ?? (org["id"] as? String) else { return nil }
+                let caps = org["capabilities"] as? [String] ?? []
+                return (id, caps.contains("chat"))
+            }
+            // Stable order: chat-capable orgs first, otherwise as the API lists them.
+            let ordered = withIds.filter { $0.chat } + withIds.filter { !$0.chat }
+            self.log.info("organizations: \(orgs.count, privacy: .public) total, \(withIds.filter { $0.chat }.count, privacy: .public) with chat capability")
+            completion(ordered.map(\.id), ordered.isEmpty ? "No organization found for this account" : nil)
         }.resume()
     }
 
@@ -162,33 +207,104 @@ final class ClaudeAPIService: ObservableObject {
         }.resume()
     }
 
-    private func fetchUsage(sessionKey: String, orgId: String) {
+    /// Fetches usage for the first candidate org. Falls through to the next
+    /// candidate when an org has no usage. Any status other than 200 becomes a
+    /// visible error instead of being parsed as (empty) usage data.
+    private func fetchUsage(sessionKey: String, candidates: [String], fromCache: Bool) {
+        guard let orgId = candidates.first else { return }
+        let remaining = Array(candidates.dropFirst())
+        let index = fromCache ? "cached" : "candidate"
         let req = makeRequest(path: "/organizations/\(orgId)/usage", sessionKey: sessionKey)
+
         urlSession.dataTask(with: req) { [weak self] data, response, error in
             guard let self else { return }
             DispatchQueue.main.async {
-                self.isLoading = false
-                let http = response as? HTTPURLResponse
-                if http?.statusCode == 401 || http?.statusCode == 403 {
-                    self.sessionKey = nil
-                    self.orgId = nil
-                    self.needsLogin = true
+                let status = (response as? HTTPURLResponse)?.statusCode
+                self.log.info("GET usage (\(index, privacy: .public) org) → \(status.map(String.init) ?? "no response", privacy: .public)")
+
+                // The org is wrong or gone: try the next one, or re-resolve once
+                // if it was the cached org from an earlier session.
+                func tryAnotherOrg() -> Bool {
+                    if !remaining.isEmpty {
+                        self.fetchUsage(sessionKey: sessionKey, candidates: remaining, fromCache: false)
+                        return true
+                    }
+                    if fromCache {
+                        self.orgId = nil
+                        self.resolveOrganization(sessionKey: sessionKey)
+                        return true
+                    }
+                    return false
+                }
+
+                if let error {
+                    self.isLoading = false
+                    self.errorMessage = error.localizedDescription
                     return
                 }
-                guard let data, error == nil else {
-                    self.errorMessage = error?.localizedDescription ?? "Network error"
+
+                switch status {
+                case 401:
+                    self.logOut()
+                    return
+                case 403, 404:
+                    // 403 on one org can just mean "not your chat org"; only treat
+                    // it as an expired session when no other org is left to try.
+                    if tryAnotherOrg() { return }
+                    if status == 403 { self.logOut(); return }
+                    self.isLoading = false
+                    self.errorMessage = "Could not find usage data for this account (HTTP 404)"
+                    return
+                case 200:
+                    break
+                default:
+                    self.isLoading = false
+                    self.errorMessage = Self.httpErrorMessage(status: status)
                     return
                 }
-                guard let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+
+                guard let data,
+                      let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                else {
+                    self.isLoading = false
                     self.errorMessage = "Invalid API response"
                     return
                 }
+                // A 200 without any usage window is an org that has no claude.ai
+                // usage (e.g. API-only) — not a user at 0%.
+                guard body["five_hour"] != nil || body["seven_day"] != nil else {
+                    self.log.info("usage response has no five_hour/seven_day keys")
+                    if tryAnotherOrg() { return }
+                    self.isLoading = false
+                    self.errorMessage = "Claude.ai returned no usage data for this account"
+                    return
+                }
+
+                self.isLoading    = false
+                self.orgId        = orgId
                 self.usageData    = APIResponseParser.parse(body)
                 self.errorMessage = nil
                 self.needsLogin   = false
                 self.fetchRoutineBudget(sessionKey: sessionKey, orgId: orgId)
             }
         }.resume()
+    }
+
+    private func logOut() {
+        isLoading  = false
+        sessionKey = nil      // also clears the cached orgId
+        needsLogin = true
+    }
+
+    /// User-facing text for a non-200 response. Existing usage data is kept, so
+    /// the UI shows this next to the last good numbers.
+    private static func httpErrorMessage(status: Int?) -> String {
+        guard let status else { return "No response from Claude.ai" }
+        switch status {
+        case 429:      return "Claude.ai is rate-limiting requests (HTTP 429). Will retry on the next refresh."
+        case 500...599: return "Claude.ai server error (HTTP \(status)). Will retry on the next refresh."
+        default:       return "Unexpected response from Claude.ai (HTTP \(status))"
+        }
     }
 
 }
