@@ -17,6 +17,10 @@ final class UpdateService: ObservableObject {
 
     func checkForUpdates() {
         guard let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String else { return }
+        // Local builds (scripts/build.sh without --version, or Xcode) carry a
+        // "-dev" version. They are not installs of a release, so don't offer to
+        // replace them with one.
+        guard !currentVersion.contains("-dev") else { return }
 
         var request = URLRequest(url: URL(string: repoAPI)!)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
