@@ -1,4 +1,4 @@
-# ClaudeUsageMonitor · v2.2.1
+# ClaudeUsageMonitor · v2.3.2
 
 A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usage in real time — no API key needed.
 
@@ -7,6 +7,13 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 ---
 
 ## Changelog
+
+### v2.3.2
+- **Google sign-in fixed** — "Continue with Google" and other sign-in popups now open in the login window instead of doing nothing; links such as "Contact support" open in your browser ([#5](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/5))
+- **Correct organization** — accounts with more than one organization (e.g. personal + Team) now get the one with claude.ai usage instead of the first in the list; signing in again re-picks it ([#6](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/6))
+- **Visible errors** — rate limits (HTTP 429) and server errors are shown in a banner instead of an empty panel, and the last good numbers stay on screen
+- **0% bars** — the 5-hour and weekly bars now show 0% at the start of a window instead of "No data"
+- **Diagnostic logs** — status codes and organization choice are logged (never your session key); see them with `log stream --predicate 'subsystem == "ClaudeUsageMonitor"' --info`
 
 ### v2.2.1
 - **Hourly update check** — app now checks for new versions every hour in the background, not just at launch
