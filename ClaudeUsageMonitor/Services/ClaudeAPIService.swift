@@ -280,6 +280,7 @@ final class ClaudeAPIService: ObservableObject {
                     return
                 }
 
+                self.log.info("five_hour: \(Self.describeWindow(body["five_hour"]), privacy: .public), seven_day: \(Self.describeWindow(body["seven_day"]), privacy: .public)")
                 self.isLoading    = false
                 self.orgId        = orgId
                 self.usageData    = APIResponseParser.parse(body)
@@ -294,6 +295,16 @@ final class ClaudeAPIService: ObservableObject {
         isLoading  = false
         sessionKey = nil      // also clears the cached orgId
         needsLogin = true
+    }
+
+    /// Shape of a usage window for the diagnostic log (no account data).
+    private static func describeWindow(_ value: Any?) -> String {
+        switch value {
+        case nil:                     return "absent"
+        case is NSNull:               return "null"
+        case let w as [String: Any]:  return "utilization=\(w["utilization"] ?? "nil"), resets_at=\(w["resets_at"] is String ? "set" : "nil")"
+        default:                      return "unexpected type"
+        }
     }
 
     /// User-facing text for a non-200 response. Existing usage data is kept, so
@@ -342,9 +353,12 @@ private enum APIResponseParser {
 
         // Synthesise used/limit from percentage for backward-compat with UI (shows "42/100")
         let sessionUsed  = Int((sessionPct * 100).rounded())
-        let sessionLimit = sessionPct > 0 ? 100 : 0
+        // A window is "present" when the API sends an object for it, even at 0%.
+        // Keying this off pct > 0 made a fresh or barely used window show as
+        // "No data" instead of 0% (pre-existing since 2.x, surfaced in #6 testing).
+        let sessionLimit = fiveHour != nil ? 100 : 0
         let msgUsed      = Int((weeklyPct * 100).rounded())
-        let msgLimit     = weeklyPct > 0 ? 100 : 0
+        let msgLimit     = sevenDay != nil ? 100 : 0
 
         // Weekly reset label derived from Date (replaces raw "Fri 10:00 AM" from DOM)
         var weeklyResetText = ""
