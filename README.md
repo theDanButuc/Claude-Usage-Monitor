@@ -160,7 +160,9 @@ bash scripts/build.sh             # native arch (arm64 or x86_64)
 bash scripts/build.sh --universal # universal binary (arm64 + x86_64)
 ```
 
-Produces `dist/ClaudeUsageMonitor-vX.X.X.dmg` ready to install.
+Produces `dist/ClaudeUsageMonitor-vX.Y.Z-dev+<commit>.dmg`.
+
+Local builds get a `-dev` version (latest release tag + commit) and never show the update banner, so they can't be mistaken for a release. Official releases are built by GitHub Actions from the pushed `vX.Y.Z` tag; to use the app day to day, install the DMG from [Releases](https://github.com/theDanButuc/Claude-Usage-Monitor/releases/latest).
 
 ### Regenerate the app icon
 
