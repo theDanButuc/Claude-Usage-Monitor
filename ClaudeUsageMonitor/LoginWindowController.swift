@@ -40,6 +40,7 @@ final class LoginWindowController: NSWindowController, NSWindowDelegate, WKNavig
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
+        webView.uiDelegate = self
         webView.customUserAgent =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
             "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"
@@ -102,9 +103,95 @@ final class LoginWindowController: NSWindowController, NSWindowDelegate, WKNavig
         }
     }
 
+    // Windows opened by the page via window.open / target=_blank (e.g. the
+    // Google sign-in popup). Kept alive here until the page or the user closes them.
+    private var popupWindows: [NSWindow] = []
+
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
-        // Nothing special — AppDelegate handles the nil case
+        guard let closing = notification.object as? NSWindow else { return }
+        if closing === window {
+            // Login window is going away — take any open popups with it.
+            popupWindows.forEach { $0.close() }
+            popupWindows.removeAll()
+        } else {
+            popupWindows.removeAll { $0 === closing }
+        }
+        // Otherwise nothing special — AppDelegate handles the nil case
+    }
+}
+
+// MARK: - WKUIDelegate (popup windows)
+
+extension LoginWindowController: WKUIDelegate {
+
+    /// Hosts whose new-window requests belong to the sign-in flow and must stay
+    /// inside the app, so the popup shares the cookie store and `window.opener`.
+    private static let authHosts: Set<String> = [
+        "claude.ai",
+        "accounts.google.com",
+        "appleid.apple.com",
+    ]
+
+    /// Called when the page opens a new window (`window.open`, `target="_blank"`).
+    /// Without this WebKit silently drops the request, which is why "Continue with
+    /// Google" and "Contact support" appeared to do nothing (issue #5).
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        let url = navigationAction.request.url
+
+        // Ordinary links to other sites (help pages, docs…) → default browser.
+        // An empty or about:blank URL is a popup the page will fill in, so keep it.
+        if let url, let host = url.host?.lowercased(), !Self.authHosts.contains(host) {
+            // Only hand web links to the OS; never file:, custom app schemes, etc.
+            if let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" {
+                NSWorkspace.shared.open(url)
+            }
+            return nil
+        }
+
+        // WebKit requires the returned view to use the configuration it passed in;
+        // that also keeps the shared cookie store and the window.opener link.
+        let popup = WKWebView(frame: .zero, configuration: configuration)
+        popup.uiDelegate = self
+        // customUserAgent is not part of the configuration — copy it, or Google
+        // may refuse sign-in from an "insecure browser".
+        popup.customUserAgent = self.webView.customUserAgent
+
+        let size = NSSize(
+            width:  windowFeatures.width?.doubleValue  ?? 520,
+            height: windowFeatures.height?.doubleValue ?? 640
+        )
+        let popupWindow = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask:   [.titled, .closable, .resizable],
+            backing:     .buffered,
+            defer:       false
+        )
+        popupWindow.title = "Sign in to Claude"
+        popupWindow.isReleasedWhenClosed = false
+        popupWindow.contentView = popup
+        popupWindow.delegate = self
+        if let parent = window {
+            let p = parent.frame
+            popupWindow.setFrameOrigin(NSPoint(x: p.midX - size.width / 2,
+                                               y: p.midY - size.height / 2))
+        } else {
+            popupWindow.center()
+        }
+
+        popupWindows.append(popupWindow)
+        popupWindow.makeKeyAndOrderFront(nil)
+        return popup
+    }
+
+    /// The popup called `window.close()` (Google does this once sign-in is done).
+    func webViewDidClose(_ webView: WKWebView) {
+        popupWindows.first { $0.contentView === webView }?.close()
     }
 }
