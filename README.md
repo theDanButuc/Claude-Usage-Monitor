@@ -63,7 +63,7 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 - **Configurable auto-refresh** — 30s / 1m / 2m / 5m / 10m, set via right-click menu
 - **Native notifications** — contextual alerts at 75%, 80%, 90%, 95%, 100% usage, on session reset, and when routine runs are running low or exhausted
 - **Limit warning** — the popover shows a warning when the session reaches 95%
-- **Stale data warning** — the popover and the right-click menu warn you when the data is older than 10 minutes
+- **Stale data warning** — the menu bar shows ⚠ before the percentages when the data is older than 10 minutes; the popover and the right-click menu say so too
 - **Right-click context menu** — quick usage info and settings without opening the popover
 - **In-app update banner** — notified when a new version is available on GitHub; checks every hour automatically
 - **One-click update download** — "Update Now" downloads the DMG in-app with a progress bar; "Open & Install" opens it in Finder for drag-install (1 step)
@@ -124,6 +124,7 @@ The menu bar shows two percentages next to the icon:
 |----------|---------|
 | `78% \| 62%` | **Current session** 78% used, **weekly limit** (all models) 62% used |
 | `78%` or `62%` | Only the session or only the weekly limit has data |
+| `⚠ 78% \| 62%` | The data is older than 10 minutes |
 | Icon only | No data yet |
 
 **Left-click** the icon to open the popover:
