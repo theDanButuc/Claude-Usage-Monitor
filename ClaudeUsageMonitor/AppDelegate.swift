@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var loginWindowController: LoginWindowController?
     private var refreshTimer: Timer?
     private var updateCheckTimer: Timer?
+    private var staleCheckTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
 
     private let service       = ClaudeAPIService.shared
@@ -246,6 +247,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startApp() {
         service.initialLoad()
         restartTimer()
+        // New data redraws the menu bar label, but data gets old when none arrives,
+        // so redraw it regularly for the ⚠ to show up (issue #23).
+        staleCheckTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.updateIcon(data: self.service.usageData)
+        }
     }
 
     private func restartTimer() {
