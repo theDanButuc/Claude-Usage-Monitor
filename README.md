@@ -61,10 +61,9 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 - **Direct API** — reads data straight from Claude's internal API; no DOM scraping, no JS injection
 - **Reset countdowns** — "Resets in X hr Y min" for the session window; "Resets [Day] [Time]" for weekly limits
 - **Configurable auto-refresh** — 30s / 1m / 2m / 5m / 10m, set via right-click menu
-- **Native notifications** — contextual alerts at 75%, 80%, 90%, 95%, 100% usage, on session reset, and when routine runs are running low or exhausted
 - **Stale data warning** — the menu bar shows ⚠ before the percentages when the data is older than 10 minutes; the popover and the right-click menu say so too
 - **Right-click context menu** — quick usage info and settings without opening the popover
-- **In-app update banner** — notified when a new version is available on GitHub; checks every hour automatically
+- **In-app update banner** — shown when a new version is available on GitHub; checks every hour automatically
 - **One-click update download** — "Update Now" downloads the DMG in-app with a progress bar; "Quit & Install" opens it in Finder and quits the app; drag it to Applications and the new version starts by itself
 - **Persisted login** — you only log in once; session is reused automatically
 
@@ -226,7 +225,6 @@ ClaudeUsageMonitor/
 │   ├── Services/
 │   │   ├── ClaudeAPIService.swift    # URLSession-based API client (replaces WebScrapingService)
 │   │   ├── WebScrapingService.swift  # Empty, kept for the Xcode project
-│   │   ├── NotificationService.swift # Usage threshold & reset notifications
 │   │   └── UpdateService.swift       # GitHub Releases update check
 │   ├── Views/
 │   │   ├── ContentView.swift         # Popover UI
