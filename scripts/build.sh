@@ -4,9 +4,14 @@
 # Works with only Xcode Command Line Tools installed (no Xcode.app required).
 #
 # Usage:
-#   ./scripts/build.sh             # builds current arch
-#   ./scripts/build.sh --version 1.2.0
+#   ./scripts/build.sh             # local dev build, e.g. 2.3.2-dev+f82f9cf
 #   ./scripts/build.sh --universal  # arm64 + x86_64 fat binary
+#   ./scripts/build.sh --version 1.2.0   # release version — used by CI from the git tag
+#
+# Releases are built by GitHub Actions (.github/workflows/release.yml), which
+# passes the version from the pushed tag. Local builds without --version get a
+# "-dev" version so they can never pass for a release, and the app does not
+# offer them release updates.
 set -euo pipefail
 
 # ── Configuration ────────────────────────────────────────────────────────────
@@ -18,7 +23,7 @@ DIST_DIR="$PROJECT_DIR/dist"
 
 APP_NAME="ClaudeUsageMonitor"
 BUNDLE_ID="com.yourname.ClaudeUsageMonitor"
-VERSION="1.5.0"
+VERSION=""   # empty → derived dev version, see below
 UNIVERSAL=false
 
 # ── Parse args ────────────────────────────────────────────────────────────────
@@ -29,6 +34,22 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unknown option: $1"; exit 1 ;;
   esac
 done
+
+# ── Version ───────────────────────────────────────────────────────────────────
+if [[ -z "$VERSION" ]]; then
+  # Latest release tag + commit, e.g. 2.3.2-dev+f82f9cf (".dirty" if uncommitted changes)
+  BASE_TAG="$(git -C "$PROJECT_DIR" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)"
+  SHA="$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  DIRTY=""
+  if ! git -C "$PROJECT_DIR" diff --quiet HEAD 2>/dev/null; then DIRTY=".dirty"; fi
+  VERSION="${BASE_TAG#v}-dev+${SHA}${DIRTY}"
+elif [[ -z "${CI:-}" ]]; then
+  echo "⚠  Building a release-numbered version ($VERSION) locally."
+  echo "   Releases should come from GitHub Actions: push a v$VERSION tag instead."
+  echo ""
+fi
+# CFBundleVersion stays purely numeric (2.3.2-dev+abc → 2.3.2)
+BUNDLE_VERSION="${VERSION%%[-+]*}"
 
 SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
 HOST_ARCH="$(uname -m)"   # arm64 or x86_64
@@ -106,7 +127,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>${VERSION}</string>
+    <string>${BUNDLE_VERSION}</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>NSHighResolutionCapable</key>
