@@ -56,7 +56,7 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 - **Reset countdowns** — "Resets in X hr Y min" for the session window; "Resets [Day] [Time]" for weekly limits
 - **Configurable auto-refresh** — 30s / 1m / 2m / 5m / 10m, set via right-click menu
 - **Native notifications** — contextual alerts at 75%, 80%, 90%, 95%, 100% usage, on session reset, and when routine runs are running low or exhausted
-- **Smart tip banner** — in-popover tip that updates as usage climbs (75→80→90→95%)
+- **Limit warning** — the popover shows a warning when the session reaches 95%
 - **Stale data indicator** — icon turns grey and shows ⚠ if data is older than 10 minutes
 - **Right-click context menu** — quick usage info and settings without opening the popover
 - **In-app update banner** — notified when a new version is available on GitHub; checks every hour automatically
