@@ -1,4 +1,4 @@
-# ClaudeUsageMonitor · v2.3.2
+# ClaudeUsageMonitor · v2.3.3
 
 A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usage in real time — no API key needed.
 
@@ -7,6 +7,12 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 ---
 
 ## Changelog
+
+### v2.3.3
+- **Login window loop fixed** — the login window no longer closes and reopens over and over when the session has expired or Claude.ai refuses access to usage data, and it stays closed after you close it; click the menu bar icon to open it again ([#4](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/4))
+- **Sign-in detection** — the login window now also notices when Claude.ai finishes signing in without a full page load, contributed by [weichenyeh](https://github.com/weichenyeh) ([#7](https://github.com/theDanButuc/Claude-Usage-Monitor/pull/7))
+- **Popover layout** — the popover now fits its content, without empty strips above the header and below the footer; the refresh button no longer spins ([#8](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/8))
+- **No more usage tips** — the tips above the usage bars are gone; only the warning at 95% of the session limit remains ([#16](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/16))
 
 ### v2.3.2
 - **Google sign-in fixed** — "Continue with Google" and other sign-in popups now open in the login window instead of doing nothing; links such as "Contact support" open in your browser ([#5](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/5))
