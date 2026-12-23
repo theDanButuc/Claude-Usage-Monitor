@@ -136,6 +136,7 @@ The left value shows **estimated time left** (burn rate) when active, or **Curre
 **Right-click** the icon for a quick context menu:
 
 - Current usage and reset countdown at a glance
+- **Organization** submenu — choose whose usage is shown, if your account belongs to more than one organization (persisted across launches)
 - **Refresh Interval** submenu — choose 30s / 1m / 2m / 5m / 10m (persisted across launches)
 - **Refresh Now** — immediate refresh
 - **Quit**

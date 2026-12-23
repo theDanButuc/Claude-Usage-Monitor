@@ -101,6 +101,12 @@ final class NotificationService {
 
     // MARK: - Session reset detection
 
+    /// Call when the next data belongs to another organization: its later reset
+    /// date is not a session reset.
+    func forgetResetDate() {
+        lastKnownResetDate = nil
+    }
+
     private func checkSessionReset(data: UsageData) {
         guard let newReset = data.resetDate else { return }
 

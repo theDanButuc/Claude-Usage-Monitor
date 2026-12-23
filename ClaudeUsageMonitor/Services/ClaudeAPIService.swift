@@ -12,9 +12,27 @@ final class ClaudeAPIService: ObservableObject {
     static let shared = ClaudeAPIService()
 
     @Published var usageData: UsageData?
-    @Published var isLoading  = false
+    @Published var isLoading  = false {
+        didSet {
+            // An organization picked while a request was in flight: apply it now.
+            if !isLoading, let id = pendingOrgId {
+                DispatchQueue.main.async { self.selectOrganization(id) }
+            }
+        }
+    }
     @Published var needsLogin = false
     @Published var errorMessage: String?
+
+    struct Organization {
+        let id: String
+        let name: String
+    }
+
+    /// The account's organizations, for the menu's Organization submenu.
+    @Published private(set) var organizations: [Organization] = []
+
+    /// The organization whose usage is shown.
+    var currentOrgId: String? { orgId }
 
     var onLoginSuccess: (() -> Void)?
 
@@ -33,7 +51,10 @@ final class ClaudeAPIService: ObservableObject {
         set {
             // A new login may belong to a different account: drop the cached
             // organization so it is resolved again for this key.
-            if newValue != sessionKey { orgId = nil }
+            if newValue != sessionKey {
+                orgId = nil
+                organizations = []
+            }
             UserDefaults.standard.set(newValue, forKey: "claudeSessionKey")
         }
     }
@@ -42,6 +63,16 @@ final class ClaudeAPIService: ObservableObject {
         get { UserDefaults.standard.string(forKey: "claudeOrgId") }
         set { UserDefaults.standard.set(newValue, forKey: "claudeOrgId") }
     }
+
+    /// The organization the user picked in the menu. Unlike `orgId` it survives
+    /// a new login, so the pick is tried first when the org is resolved again.
+    private var chosenOrgId: String? {
+        get { UserDefaults.standard.string(forKey: "claudeChosenOrgId") }
+        set { UserDefaults.standard.set(newValue, forKey: "claudeChosenOrgId") }
+    }
+
+    /// Picked while a request was in flight; applied when it finishes.
+    private var pendingOrgId: String?
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -69,6 +100,19 @@ final class ClaudeAPIService: ObservableObject {
         } else {
             resolveOrganization(sessionKey: key)
         }
+    }
+
+    /// Shows this organization's usage from now on. If it turns out to have
+    /// none, `fetchUsage` falls back to another organization as usual.
+    func selectOrganization(_ id: String) {
+        guard !isLoading else { pendingOrgId = id; return }
+        pendingOrgId = nil
+        guard id != orgId else { return }
+        chosenOrgId  = id
+        orgId        = id
+        usageData    = nil    // never show one organization's numbers under another
+        errorMessage = nil
+        refresh()
     }
 
     /// Looks up the account's organizations and tries them in order of how
@@ -163,15 +207,41 @@ final class ClaudeAPIService: ObservableObject {
                 return
             }
 
+            self.publishOrganizations(orgs)
+
             let withIds: [(id: String, chat: Bool)] = orgs.compactMap { org in
                 guard let id = (org["uuid"] as? String) ?? (org["id"] as? String) else { return nil }
                 let caps = org["capabilities"] as? [String] ?? []
                 return (id, caps.contains("chat"))
             }
             // Stable order: chat-capable orgs first, otherwise as the API lists them.
-            let ordered = withIds.filter { $0.chat } + withIds.filter { !$0.chat }
+            var ordered = withIds.filter { $0.chat } + withIds.filter { !$0.chat }
+            // The user's own pick beats the guess.
+            if let chosen = self.chosenOrgId, let i = ordered.firstIndex(where: { $0.id == chosen }) {
+                ordered.insert(ordered.remove(at: i), at: 0)
+            }
             self.log.info("organizations: \(orgs.count, privacy: .public) total, \(withIds.filter { $0.chat }.count, privacy: .public) with chat capability")
             completion(ordered.map(\.id), ordered.isEmpty ? "No organization found for this account" : nil)
+        }.resume()
+    }
+
+    private func publishOrganizations(_ orgs: [[String: Any]]) {
+        let list: [Organization] = orgs.compactMap { org in
+            guard let id = (org["uuid"] as? String) ?? (org["id"] as? String) else { return nil }
+            return Organization(id: id, name: (org["name"] as? String) ?? id)
+        }
+        DispatchQueue.main.async { self.organizations = list }
+    }
+
+    /// Fills the organization list when the org came from the cache, so
+    /// `/organizations` wasn't requested this launch. Menu only: failures are ignored.
+    private func loadOrganizationList(sessionKey: String) {
+        let req = makeRequest(path: "/organizations", sessionKey: sessionKey)
+        urlSession.dataTask(with: req) { [weak self] data, response, _ in
+            guard let data, (response as? HTTPURLResponse)?.statusCode == 200,
+                  let orgs = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+            else { return }
+            self?.publishOrganizations(orgs)
         }.resume()
     }
 
@@ -201,6 +271,7 @@ final class ClaudeAPIService: ObservableObject {
             let used  = Int(body["used"]  as? String ?? "") ?? (body["used"]  as? Int ?? 0)
             let limit = Int(body["limit"] as? String ?? "") ?? (body["limit"] as? Int ?? 0)
             DispatchQueue.main.async {
+                guard self.orgId == orgId else { return }   // switched meanwhile
                 self.usageData?.routineRunsUsed  = used
                 self.usageData?.routineRunsLimit = limit
             }
@@ -286,6 +357,7 @@ final class ClaudeAPIService: ObservableObject {
                 self.usageData    = APIResponseParser.parse(body)
                 self.errorMessage = nil
                 self.needsLogin   = false
+                if self.organizations.isEmpty { self.loadOrganizationList(sessionKey: sessionKey) }
                 self.fetchRoutineBudget(sessionKey: sessionKey, orgId: orgId)
             }
         }.resume()
