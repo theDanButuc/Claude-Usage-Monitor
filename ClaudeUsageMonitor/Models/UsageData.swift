@@ -176,14 +176,6 @@ struct UsageData {
         }
     }
 
-    // MARK: - Limit warning
-
-    /// Shown in the popover when the session limit is almost reached.
-    var limitWarning: String? {
-        guard sessionPercentage >= 0.95 else { return nil }
-        return "Almost out. Save your work now. \(sessionResetLabel ?? "Session resets soon")."
-    }
-
     // MARK: - Stale
 
     var isStale: Bool {

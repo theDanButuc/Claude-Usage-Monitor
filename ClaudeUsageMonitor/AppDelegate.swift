@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 import Combine
-import UserNotifications
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
@@ -14,7 +13,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables = Set<AnyCancellable>()
 
     private let service       = ClaudeAPIService.shared
-    private let notifications = NotificationService.shared
     private let updater       = UpdateService.shared
 
     private var usageHistory: [(date: Date, pct: Double)] = []
@@ -37,7 +35,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
-        notifications.requestPermission()
         setupStatusItem()
         setupPopover()
         observeService()
@@ -231,7 +228,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 var enriched = data
                 enriched.usageHistory = self.usageHistory
                 self.updateIcon(data: enriched)
-                self.notifications.checkAndNotify(data: enriched)
             }
             .store(in: &cancellables)
 

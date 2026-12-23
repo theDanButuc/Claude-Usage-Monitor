@@ -75,7 +75,6 @@ SWIFT_FLAGS=(
   -framework SwiftUI
   -framework AppKit
   -framework WebKit
-  -framework UserNotifications
   -framework Combine
   -framework Foundation
 )

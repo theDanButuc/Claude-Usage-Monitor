@@ -99,9 +99,6 @@ struct ContentView: View {
                 if let msg = service.errorMessage, service.usageData != nil {
                     errorBanner(msg)
                 }
-                if let warning = service.usageData?.limitWarning {
-                    limitWarningBanner(warning)
-                }
                 barsSection
             }
         }
@@ -235,23 +232,6 @@ struct ContentView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(Color.orange.opacity(0.10))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func limitWarningBanner(_ message: String) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: "xmark.octagon.fill")
-                .foregroundStyle(.red)
-                .font(.system(size: 12))
-            Text(message)
-                .font(.system(size: 11))
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(Color.red.opacity(0.10))
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
