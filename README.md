@@ -1,4 +1,4 @@
-# ClaudeUsageMonitor · v2.3.3
+# ClaudeUsageMonitor · v2.3.4
 
 A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usage in real time — no API key needed.
 
@@ -7,6 +7,12 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 ---
 
 ## Changelog
+
+### v2.3.4
+- **Updates install properly** — "Quit & Install" quits the app so Finder can replace it, and the new version starts by itself; before, the update could fail and be offered again until a restart ([#27](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/27)). To update to this version, quit the app first, then drag the new one to Applications
+- **Warning for old data** — the menu bar shows ⚠ before the percentages when the data is older than 10 minutes ([#23](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/23))
+- **No more warnings or notifications** — the app no longer shows usage warnings in the popover or sends system notifications; it only shows your usage ([#28](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/28))
+- **Documentation** — the security policy and the README now match how the app works, with new screenshots ([#21](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/21), [#19](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/19))
 
 ### v2.3.3
 - **Login window loop fixed** — the login window no longer closes and reopens over and over when the session has expired or Claude.ai refuses access to usage data, and it stays closed after you close it; click the menu bar icon to open it again ([#4](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/4))
