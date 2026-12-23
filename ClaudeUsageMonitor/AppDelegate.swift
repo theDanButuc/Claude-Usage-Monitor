@@ -249,7 +249,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func restartTimer() {
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { [weak self] _ in
-            self?.service.refresh()
+            // Signed out: a refresh would only bring the login window back up, even
+            // after the user closed it. Clicking the menu bar icon still opens it.
+            guard let self, !self.service.needsLogin else { return }
+            self.service.refresh()
         }
     }
 

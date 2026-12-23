@@ -94,7 +94,8 @@ final class LoginWindowController: NSWindowController, NSWindowDelegate, WKNavig
             // No domain filter — cookie domain varies (.claude.ai vs claude.ai)
             let key = cookies.first { $0.name == "sessionKey" }?.value
             DispatchQueue.main.async {
-                if let key {
+                // The key the server just refused is a leftover cookie, not a sign-in.
+                if let key, key != ClaudeAPIService.shared.rejectedSessionKey {
                     ClaudeAPIService.shared.sessionKey = key
                     self.onLoginSuccess?()
                 }
