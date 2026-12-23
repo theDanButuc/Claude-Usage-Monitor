@@ -176,81 +176,12 @@ struct UsageData {
         }
     }
 
-    // MARK: - Tips
+    // MARK: - Limit warning
 
-    struct UsageTip {
-        let icon: String
-        let message: String
-        let actions: [TipAction]
-    }
-
-    struct TipAction {
-        let label: String
-        let copyText: String
-    }
-
-    var currentTips: [UsageTip] {
-        let pct = sessionPercentage * 100
-        var tips: [UsageTip] = []
-
-        if pct >= 20 {
-            tips.append(UsageTip(
-                icon: "arrow.triangle.2.circlepath",
-                message: "Start a new conversation for each new topic to keep context small and responses fast.",
-                actions: []
-            ))
-        }
-
-        if pct >= 40 {
-            tips.append(UsageTip(
-                icon: "bolt.fill",
-                message: "Compress your session to free up context. Copy the prompt and send it in your current conversation:",
-                actions: [
-                    TipAction(
-                        label: "claude.ai",
-                        copyText: "Please summarize our conversation so far in under 200 words so we can continue efficiently."
-                    ),
-                    TipAction(
-                        label: "/compact",
-                        copyText: "/compact"
-                    )
-                ]
-            ))
-        }
-
-        if pct >= 60 {
-            tips.append(UsageTip(
-                icon: "doc.fill",
-                message: "Avoid re-uploading large files. Reference content already shared earlier in the conversation.",
-                actions: []
-            ))
-        }
-
-        if pct >= 75 {
-            tips.append(UsageTip(
-                icon: "checkmark.circle.fill",
-                message: "Wrap up long threads. Save important outputs before your session resets.",
-                actions: []
-            ))
-        }
-
-        if pct >= 85 {
-            tips.append(UsageTip(
-                icon: "exclamationmark.triangle.fill",
-                message: "Best for short tasks now: quick questions, code review, short edits. Avoid starting new long projects.",
-                actions: []
-            ))
-        }
-
-        if pct >= 95 {
-            tips.append(UsageTip(
-                icon: "xmark.octagon.fill",
-                message: "Almost out. Save your work now. \(sessionResetLabel ?? "Session resets soon").",
-                actions: []
-            ))
-        }
-
-        return tips
+    /// Shown in the popover when the session limit is almost reached.
+    var limitWarning: String? {
+        guard sessionPercentage >= 0.95 else { return nil }
+        return "Almost out. Save your work now. \(sessionResetLabel ?? "Session resets soon")."
     }
 
     // MARK: - Stale

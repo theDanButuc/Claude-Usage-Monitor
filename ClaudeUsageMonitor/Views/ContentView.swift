@@ -99,7 +99,9 @@ struct ContentView: View {
                 if let msg = service.errorMessage, service.usageData != nil {
                     errorBanner(msg)
                 }
-                tipsSection
+                if let warning = service.usageData?.limitWarning {
+                    limitWarningBanner(warning)
+                }
                 barsSection
             }
         }
@@ -236,6 +238,23 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
+    private func limitWarningBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "xmark.octagon.fill")
+                .foregroundStyle(.red)
+                .font(.system(size: 12))
+            Text(message)
+                .font(.system(size: 11))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.red.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
     // MARK: - Loading / error states
 
     private var loadingView: some View {
@@ -265,22 +284,6 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
-    }
-
-    // MARK: - Tips section
-
-    private var tipsSection: some View {
-        Group {
-            if let tips = service.usageData?.currentTips, !tips.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(tips.enumerated()), id: \.offset) { _, tip in
-                        TipRowView(tip: tip)
-                    }
-                }
-                .padding(.horizontal, 4)
-                .padding(.bottom, 6)
-            }
-        }
     }
 
     // MARK: - Bars section
