@@ -65,7 +65,7 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 - **Stale data warning** — the menu bar shows ⚠ before the percentages when the data is older than 10 minutes; the popover and the right-click menu say so too
 - **Right-click context menu** — quick usage info and settings without opening the popover
 - **In-app update banner** — notified when a new version is available on GitHub; checks every hour automatically
-- **One-click update download** — "Update Now" downloads the DMG in-app with a progress bar; "Open & Install" opens it in Finder for drag-install (1 step)
+- **One-click update download** — "Update Now" downloads the DMG in-app with a progress bar; "Quit & Install" opens it in Finder and quits the app; drag it to Applications and the new version starts by itself
 - **Persisted login** — you only log in once; session is reused automatically
 
 ---

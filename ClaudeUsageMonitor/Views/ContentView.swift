@@ -177,10 +177,10 @@ struct ContentView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.primary)
                     Spacer()
-                    Button("Open & Install") {
-                        NSWorkspace.shared.open(localURL)
-                        updater.updateState = .none
+                    Button("Quit & Install") {
+                        updater.install(from: localURL)
                     }
+                    .help("Opens the update and quits. Drag the app to Applications; the new version starts by itself.")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.green)
                     .buttonStyle(.plain)
