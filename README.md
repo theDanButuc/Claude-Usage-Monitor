@@ -53,8 +53,8 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 ## Features
 
 - **Menu-bar only** — no Dock icon, stays out of your way
-- **Burn rate display** — menu bar shows estimated time left (`~45min left | 42%`) based on actual usage pace; falls back to percentage when idle
-- **Colour-coded icon** — green → orange → red as usage climbs
+- **Usage in the menu bar** — session and weekly percentages next to the icon (`78% | 62%`)
+- **Colour-coded bars** — the bars in the popover turn orange at 50% and red at 80%
 - **Multi-bar dashboard** — separate horizontal bars for Current session, Weekly limits (all models), Sonnet-specific usage (Max plan), and Claude Design usage
 - **Daily routine runs** — tracks Claude Code Routine run budget per day (Pro: 5, Max: 15, Team/Enterprise: 25), shown automatically when your plan includes Routines
 - **Extra usage tracking** — displays monthly credit spend progress when Extra Usage is enabled on your account
@@ -63,7 +63,7 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 - **Configurable auto-refresh** — 30s / 1m / 2m / 5m / 10m, set via right-click menu
 - **Native notifications** — contextual alerts at 75%, 80%, 90%, 95%, 100% usage, on session reset, and when routine runs are running low or exhausted
 - **Limit warning** — the popover shows a warning when the session reaches 95%
-- **Stale data indicator** — icon turns grey and shows ⚠ if data is older than 10 minutes
+- **Stale data warning** — the popover and the right-click menu warn you when the data is older than 10 minutes
 - **Right-click context menu** — quick usage info and settings without opening the popover
 - **In-app update banner** — notified when a new version is available on GitHub; checks every hour automatically
 - **One-click update download** — "Update Now" downloads the DMG in-app with a progress bar; "Open & Install" opens it in Finder for drag-install (1 step)
@@ -105,7 +105,7 @@ open /Applications/ClaudeUsageMonitor.app
 
 ### Step 4 — Log in to Claude
 
-A browser window opens automatically on first run. Log in to your Claude.ai account normally. The window closes by itself when login succeeds and the app icon appears in your menu bar.
+A browser window opens automatically on first run. Log in to your Claude.ai account normally. The window closes by itself when login succeeds, and your usage appears next to the icon in the menu bar.
 
 ### Homebrew (alternative)
 
@@ -118,22 +118,21 @@ brew install --cask claude-usage-monitor
 
 ## Usage
 
-| Element | Meaning |
-|---------|---------|
-| **Green** `12% \| 24%` | Plenty of messages left (< 50 % used) |
-| **Orange** `~45min left \| 62%` | Burn rate active — estimated time left shown |
-| **Red** `~8min left \| 91%` | Almost out — act fast |
-| **Grey** `⚠ ~45min left \| 24%` | Data is stale (last update > 10 min ago) |
+The menu bar shows two percentages next to the icon:
 
-The left value shows **estimated time left** (burn rate) when active, or **Current session %** when idle. The right value is always **Weekly limits %**.
+| Menu bar | Meaning |
+|----------|---------|
+| `78% \| 62%` | **Current session** 78% used, **weekly limit** (all models) 62% used |
+| `78%` or `62%` | Only the session or only the weekly limit has data |
+| Icon only | No data yet |
 
 **Left-click** the icon to open the popover:
 
 - **Plan usage limits** section with progress bars:
   - **Current session** — rate-limit window usage with "Resets in X hr Y min" countdown
   - **Weekly limits / All models** — billing-period usage with reset day and time (e.g. "Resets Fri 10:00 AM")
-  - **Sonnet** — Sonnet-specific weekly usage (Max plan only)
-  - **Claude Design** — weekly Claude Design usage bar, shown automatically when your plan includes a Claude Design allocation
+  - **Sonnet** — Sonnet-specific weekly usage (Max plan only), shown once usage is above 0%
+  - **Claude Design** — weekly Claude Design usage bar, shown once usage is above 0%
   - **Extra usage** — monthly credit spend bar (X of Y credits), shown only when Extra Usage is enabled on your account
   - **Daily routine runs** — run budget bar for Claude Code Routines (shown when your plan includes Routines)
 - **Refresh button** (↻) — force an immediate refresh
@@ -203,9 +202,9 @@ On first launch a browser window opens so you can log in to Claude.ai. The `sess
 | Symptom | Fix |
 |---------|-----|
 | "Cannot be opened because the developer cannot be verified" | Right-click → Open, or run `xattr -cr /Applications/ClaudeUsageMonitor.app` |
-| Login window keeps appearing | Your Claude session expired — log in again |
-| All bars show 0% | Session key may be invalid — quit, delete the app from Applications, reinstall and log in again |
-| Sonnet bar not visible | Only shown on Max plan accounts |
+| Login window appears again | Your Claude session expired — log in again. If you closed the window, click the menu bar icon to reopen it |
+| All bars show 0% | Normal at the start of a new session or weekly window. If claude.ai shows a different value, use **Refresh Now** |
+| Sonnet bar not visible | Only shown on Max plan accounts, once usage is above 0% |
 | Extra usage bar not visible | Only shown when Extra Usage is enabled on your Claude account |
 | Routine runs bar not visible | Only shown when your plan includes Claude Code Routines (Pro, Max, Team, Enterprise) |
 | Claude Design bar not visible | Only shown when your plan includes a Claude Design allocation and usage is above 0% |
@@ -221,29 +220,28 @@ ClaudeUsageMonitor/
 ├── ClaudeUsageMonitor/
 │   ├── ClaudeUsageMonitorApp.swift   # @main entry point
 │   ├── AppDelegate.swift             # Status bar, popover, refresh timer
-│   ├── LoginWindowController.swift   # Full-screen login WebView
+│   ├── LoginWindowController.swift   # Login window (WebView)
 │   ├── Models/
 │   │   └── UsageData.swift           # Data model + computed helpers
 │   ├── Services/
 │   │   ├── ClaudeAPIService.swift    # URLSession-based API client (replaces WebScrapingService)
+│   │   ├── WebScrapingService.swift  # Empty, kept for the Xcode project
 │   │   ├── NotificationService.swift # Usage threshold & reset notifications
 │   │   └── UpdateService.swift       # GitHub Releases update check
 │   ├── Views/
-│   │   ├── ContentView.swift         # Popover UI (two-bar dashboard)
+│   │   ├── ContentView.swift         # Popover UI
 │   │   └── CircularProgressView.swift
-│   ├── Assets/
-│   │   └── AppIcon.icns              # All 10 icon sizes
+│   ├── Assets/                       # App icon and menu bar icon
 │   ├── Info.plist
 │   └── ClaudeUsageMonitor.entitlements
 ├── scripts/
 │   ├── build.sh                       # Local build + DMG script
 │   └── make_icon.swift               # Icon generator (Swift script)
-├── screenshots/
-│   └── popover.png                   # App screenshot
+├── screenshots/                      # Images used in this README
 ├── .github/workflows/
 │   ├── release.yml                   # CI: build & publish DMG on git tag
 │   └── update-homebrew-tap.yml       # CI: update Homebrew cask after release
-├── project.yml                        # XcodeGen spec
+├── ClaudeUsageMonitor.xcodeproj/      # Xcode project
 └── .gitignore
 ```
 
