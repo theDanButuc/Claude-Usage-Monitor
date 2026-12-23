@@ -185,10 +185,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .environmentObject(service)
             .environmentObject(updater)
         let hostingController = NSHostingController(rootView: rootView)
+        // Size the popover to its content. With a fixed height, shorter content was
+        // centered and left empty strips above the header and below the footer (issue #8).
+        hostingController.sizingOptions = [.preferredContentSize]
         hostingController.view.wantsLayer = true
 
         popover = NSPopover()
-        popover.contentSize           = NSSize(width: 320, height: 380)
         popover.behavior              = .transient
         popover.animates              = true
         popover.contentViewController = hostingController

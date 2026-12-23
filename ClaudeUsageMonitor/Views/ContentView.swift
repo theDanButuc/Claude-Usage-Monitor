@@ -561,14 +561,9 @@ struct ContentView: View {
             Button {
                 service.refresh()
             } label: {
+                // Not animated: a repeating animation here also animated the button's
+                // position (issue #8). The usage card shows a spinner while loading.
                 Image(systemName: "arrow.clockwise")
-                    .rotationEffect(service.isLoading ? .degrees(360) : .zero)
-                    .animation(
-                        service.isLoading
-                            ? .linear(duration: 1).repeatForever(autoreverses: false)
-                            : .default,
-                        value: service.isLoading
-                    )
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
