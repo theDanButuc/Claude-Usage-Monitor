@@ -12,6 +12,10 @@
 # passes the version from the pushed tag. Local builds without --version get a
 # "-dev" version so they can never pass for a release, and the app does not
 # offer them release updates.
+#
+# Signing: ad-hoc by default. Set both variables for a Developer ID build:
+#   SIGN_IDENTITY         certificate name or SHA-1 hash
+#   PROVISIONING_PROFILE  path to the matching .provisionprofile
 set -euo pipefail
 
 # ── Configuration ────────────────────────────────────────────────────────────
@@ -25,6 +29,8 @@ APP_NAME="ClaudeUsageMonitor"
 BUNDLE_ID="com.yourname.ClaudeUsageMonitor"
 VERSION=""   # empty → derived dev version, see below
 UNIVERSAL=false
+SIGN_IDENTITY="${SIGN_IDENTITY:-}"
+PROVISIONING_PROFILE="${PROVISIONING_PROFILE:-}"
 
 # ── Parse args ────────────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
@@ -151,9 +157,52 @@ if [ -f "$SOURCE_DIR/Assets/MenuBarIcon.png" ]; then
   echo "✔ Menu bar icon copied"
 fi
 
-# ── Ad-hoc code sign ─────────────────────────────────────────────────────────
-codesign --force --deep --sign - "$APP_BUNDLE"
-echo "✔ Signed (ad-hoc)"
+# ── Code sign ─────────────────────────────────────────────────────────────────
+if [[ -n "$SIGN_IDENTITY" ]]; then
+  if [[ ! -f "$PROVISIONING_PROFILE" ]]; then
+    echo "✘ SIGN_IDENTITY needs PROVISIONING_PROFILE: macOS refuses to start an app"
+    echo "  with Keychain entitlements and no matching profile."
+    exit 1
+  fi
+  PROFILE_PLIST="$BUILD_DIR/profile.plist"
+  security cms -D -i "$PROVISIONING_PROFILE" -o "$PROFILE_PLIST"
+  TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$PROFILE_PLIST")"
+  PROFILE_APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$PROFILE_PLIST")"
+  rm "$PROFILE_PLIST"
+  # Unquoted on purpose: the profile's ID can be a wildcard such as TEAMID.*
+  # shellcheck disable=SC2053
+  if [[ "$TEAM_ID.$BUNDLE_ID" != $PROFILE_APP_ID ]]; then
+    echo "✘ The profile is for $PROFILE_APP_ID, not $TEAM_ID.$BUNDLE_ID"
+    exit 1
+  fi
+
+  # The access group ties the app's Keychain items to the Team ID.
+  ENTITLEMENTS="$BUILD_DIR/$APP_NAME.entitlements"
+  cat > "$ENTITLEMENTS" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.application-identifier</key>
+    <string>${TEAM_ID}.${BUNDLE_ID}</string>
+    <key>com.apple.developer.team-identifier</key>
+    <string>${TEAM_ID}</string>
+    <key>keychain-access-groups</key>
+    <array>
+        <string>${TEAM_ID}.${BUNDLE_ID}</string>
+    </array>
+</dict>
+</plist>
+PLIST
+  cp "$PROVISIONING_PROFILE" "$APP_BUNDLE/Contents/embedded.provisionprofile"
+  codesign --force --sign "$SIGN_IDENTITY" --options runtime --timestamp \
+    --entitlements "$ENTITLEMENTS" "$APP_BUNDLE"
+  codesign --verify --strict "$APP_BUNDLE"
+  echo "✔ Signed (team $TEAM_ID)"
+else
+  codesign --force --deep --sign - "$APP_BUNDLE"
+  echo "✔ Signed (ad-hoc)"
+fi
 
 # ── Create DMG ────────────────────────────────────────────────────────────────
 mkdir -p "$DIST_DIR"
@@ -174,6 +223,9 @@ hdiutil create \
   "$DMG_PATH"
 
 rm -rf "$STAGING"
+if [[ -n "$SIGN_IDENTITY" ]]; then
+  codesign --force --sign "$SIGN_IDENTITY" --timestamp "$DMG_PATH"
+fi
 
 echo "✔ DMG created"
 echo ""
@@ -183,5 +235,7 @@ echo "│  App : $APP_BUNDLE"
 echo "│  DMG : $DMG_PATH"
 echo "├──────────────────────────────────────────────────────────┤"
 echo "│  Install: open the DMG and drag to Applications."
-echo "│  First launch: right-click → Open (app is unsigned)."
+if [[ -z "$SIGN_IDENTITY" ]]; then
+  echo "│  First launch: right-click → Open (app is ad-hoc signed)."
+fi
 echo "└──────────────────────────────────────────────────────────┘"
