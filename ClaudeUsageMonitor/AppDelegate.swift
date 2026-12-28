@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 import Combine
 
@@ -148,6 +149,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         intervalItem.submenu = intervalMenu
         menu.addItem(intervalItem)
 
+        let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        loginItem.target = self
+        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(loginItem)
+
         menu.addItem(.separator())
 
         let refreshItem = NSMenuItem(title: "Refresh Now", action: #selector(refreshNow), keyEquivalent: "r")
@@ -170,6 +176,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func setRefreshInterval(_ sender: NSMenuItem) {
         guard let interval = sender.representedObject as? TimeInterval else { return }
         refreshInterval = interval
+    }
+
+    /// macOS keeps this setting, not the app: it can also be changed in System
+    /// Settings → General → Login Items.
+    @objc private func toggleLaunchAtLogin() {
+        let loginItem = SMAppService.mainApp
+        do {
+            if loginItem.status == .enabled {
+                try loginItem.unregister()
+            } else {
+                try loginItem.register()
+            }
+        } catch {
+            NSLog("[LaunchAtLogin] %@", error.localizedDescription)
+        }
+        // Turned off in System Settings: only the user can allow it again there.
+        if loginItem.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     }
 
     @objc private func refreshNow() {

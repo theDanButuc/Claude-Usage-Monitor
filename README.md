@@ -1,4 +1,4 @@
-# ClaudeUsageMonitor · v2.4.1
+# ClaudeUsageMonitor · v2.4.2
 
 A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usage in real time — no API key needed.
 
@@ -7,6 +7,9 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 ---
 
 ## Changelog
+
+### v2.4.2
+- **Launch at Login** — right-click the menu bar icon and choose **Launch at Login** to start the app when you log in to your Mac; off by default
 
 ### v2.4.1
 - **No unencrypted copies of the session key** — v2.4.0 moved the key to the Keychain but left copies in the app's cache and in the login window's cookies; this version deletes them, and does so again after every sign-in
@@ -76,6 +79,7 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 - **Reset countdowns** — "Resets in X hr Y min" for the session window; "Resets [Day] [Time]" for weekly limits
 - **Configurable auto-refresh** — 30s / 1m / 2m / 5m / 10m, set via right-click menu
 - **Stale data warning** — the menu bar shows ⚠ before the percentages when the data is older than 10 minutes; the popover and the right-click menu say so too
+- **Launch at Login** — optional, set via right-click menu
 - **Right-click context menu** — quick usage info and settings without opening the popover
 - **In-app update banner** — shown when a new version is available on GitHub; checks every hour automatically
 - **One-click update download** — "Update Now" downloads the DMG in-app with a progress bar; "Quit & Install" opens it in Finder and quits the app; drag it to Applications and the new version starts by itself
@@ -140,6 +144,7 @@ The menu bar shows two percentages next to the icon:
 
 - Current usage and reset countdown at a glance
 - **Refresh Interval** submenu — choose 30s / 1m / 2m / 5m / 10m (persisted across launches)
+- **Launch at Login** — start the app when you log in to your Mac (off by default)
 - **Refresh Now** — immediate refresh
 - **Quit**
 
