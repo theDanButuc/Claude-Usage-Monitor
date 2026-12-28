@@ -14,8 +14,8 @@ ClaudeUsageMonitor reads your usage by calling Claude.ai's internal API directly
 **What it stores on your Mac**
 
 - After you sign in, the app saves your Claude.ai session key (the `sessionKey` cookie). Where depends on how your copy is signed:
-  - **Signed with a Developer ID:** in the macOS Keychain, encrypted. macOS lets only this app read it. A key saved by an older version is moved there at the first launch, and the unencrypted copies are deleted.
-  - **Ad-hoc signed (all releases up to v2.3.4, and local builds):** in the app's preferences, `~/Library/Preferences/com.yourname.ClaudeUsageMonitor.plist`, and in the login window's cookies. **These copies are not encrypted.** Other software running under your macOS user account could read them and use your Claude.ai session. macOS doesn't give ad-hoc signed apps access to this part of the Keychain.
+  - **Signed with a Developer ID:** in the macOS Keychain, encrypted. macOS lets only this app read it. A key saved by an older version is moved there at the first launch, and the unencrypted copies are deleted. v2.4.0 left copies in the app's cache and in the login window's cookies; v2.4.1 deletes them.
+  - **Ad-hoc signed (all releases up to v2.3.4, and local builds):** in the app's preferences, `~/Library/Preferences/com.yourname.ClaudeUsageMonitor.plist`, in the login window's cookies and, up to v2.3.4, in the app's cache. **These copies are not encrypted.** Other software running under your macOS user account could read them and use your Claude.ai session. macOS doesn't give ad-hoc signed apps access to this part of the Keychain.
   - To check your copy, run `codesign -dv /Applications/ClaudeUsageMonitor.app`. `Signature=adhoc` means ad-hoc.
 - The login window keeps its other cookies in the app's own data folders under `~/Library`.
 - The app never reads or saves your password. You type it into the sign-in page itself.

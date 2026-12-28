@@ -38,24 +38,44 @@ final class ClaudeAPIService: ObservableObject {
             // organization so it is resolved again for this key.
             if oldValue != sessionKey { orgId = nil }
             if let sessionKey {
-                if keyStore.save(sessionKey) { Self.removeSessionKeyCookie() }
+                if keyStore.save(sessionKey) {
+                    Self.removeLoginWindowCopies()
+                    // Again once WebKit has finished writing the sign-in page.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                        if self?.sessionKey == sessionKey { Self.removeLoginWindowCopies() }
+                    }
+                }
             } else {
                 keyStore.remove()
             }
         }
     }
 
-    /// The login window's cookie file holds the same key unencrypted. The app
-    /// doesn't need that copy once the key is in the Keychain.
-    private static func removeSessionKeyCookie() {
+    /// The login window's cookie file holds the same key unencrypted, in
+    /// `sessionKey` and in `sessionKeyV3`, and its page cache can hold the response
+    /// that set them. The app doesn't need those copies once the key is in the
+    /// Keychain.
+    private static func removeLoginWindowCopies() {
         let dataStore = WKWebsiteDataStore.default()
+        dataStore.removeData(ofTypes: [WKWebsiteDataTypeDiskCache], modifiedSince: .distantPast) {}
         // Without a web view the cookie list is empty until WebKit's network
         // process runs. Fetching the data records starts it.
         dataStore.fetchDataRecords(ofTypes: [WKWebsiteDataTypeCookies]) { _ in
             let cookieStore = dataStore.httpCookieStore
             cookieStore.getAllCookies { cookies in
-                for cookie in cookies where cookie.name == "sessionKey" { cookieStore.delete(cookie) }
+                for cookie in cookies where cookie.name.hasPrefix("sessionKey") { cookieStore.delete(cookie) }
             }
+        }
+    }
+
+    /// Versions up to v2.4.0 let URLSession cache requests on disk, with the
+    /// session key in their headers. Must run before anything opens the cache.
+    private static func removeDiskCache() {
+        guard let id = Bundle.main.bundleIdentifier,
+              let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        else { return }
+        for file in ["Cache.db", "Cache.db-wal", "Cache.db-shm", "fsCachedData"] {
+            try? FileManager.default.removeItem(at: caches.appendingPathComponent(id).appendingPathComponent(file))
         }
     }
 
@@ -65,14 +85,15 @@ final class ClaudeAPIService: ObservableObject {
     }
 
     private init() {
-        let config = URLSessionConfiguration.default
+        Self.removeDiskCache()
+        let config = URLSessionConfiguration.ephemeral   // writes nothing to disk
         config.httpCookieAcceptPolicy = .never    // we manage cookies manually via header
         config.httpShouldSetCookies   = false
         self.urlSession = URLSession(configuration: config)
 
         let stored = keyStore.load()
         sessionKey = stored.key   // didSet doesn't run during init
-        if stored.movedToKeychain { Self.removeSessionKeyCookie() }
+        if stored.inKeychain { Self.removeLoginWindowCopies() }
     }
 
     // MARK: - Public API

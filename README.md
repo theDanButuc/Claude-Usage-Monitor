@@ -1,4 +1,4 @@
-# ClaudeUsageMonitor · v2.4.0
+# ClaudeUsageMonitor · v2.4.1
 
 A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usage in real time — no API key needed.
 
@@ -7,6 +7,10 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 ---
 
 ## Changelog
+
+### v2.4.1
+- **No unencrypted copies of the session key** — v2.4.0 moved the key to the Keychain but left copies in the app's cache and in the login window's cookies; this version deletes them, and does so again after every sign-in
+- **Version in the popover** — the footer shows which version you are running
 
 ### v2.4.0
 - **Signed and notarized by Apple** — macOS no longer blocks the app the first time you open it ([#33](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/33))
