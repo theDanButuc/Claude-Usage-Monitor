@@ -9,17 +9,20 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     name: Build DMG
     runs-on: macos-latest
+    # Holds the signing secrets. Every run waits for the owner's approval.
+    environment: release
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0   # test runs take their version from the latest tag
 
       - name: Import signing certificate and profile
@@ -96,19 +99,35 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/app.provisionprofile"
 
-      - name: Attach the test build
-        if: github.event_name == 'workflow_dispatch'
+      - name: Attach the DMG to the run
         uses: actions/upload-artifact@v4
         with:
-          name: test-dmg
+          name: dmg
           path: dist/*.dmg
           retention-days: 7
 
+  # Separate job: only this one can write to the repository, and it has no
+  # access to the signing secrets.
+  publish:
+    name: Publish release
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the DMG
+        uses: actions/download-artifact@v4
+        with:
+          name: dmg
+          path: dist
+
       - name: Create GitHub Release
-        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           name: "Claude Usage Monitor ${{ github.ref_name }}"
+          fail_on_unmatched_files: true
           files: dist/ClaudeUsageMonitor-${{ github.ref_name }}.dmg
           generate_release_notes: true
           body: |
