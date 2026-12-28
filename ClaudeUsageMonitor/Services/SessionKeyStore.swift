@@ -16,11 +16,13 @@ struct SessionKeyStore {
 
     /// A key in UserDefaults is either not moved yet or newer than the one in the
     /// Keychain (saved by an older version or when the Keychain failed), so it wins.
-    func load() -> (key: String?, movedToKeychain: Bool) {
+    /// `inKeychain` is true if the key is in the Keychain only.
+    func load() -> (key: String?, inKeychain: Bool) {
         if let legacy = defaults.string(forKey: Self.legacyKey), !legacy.isEmpty {
             return (legacy, save(legacy))
         }
-        return (keychain.read(), false)
+        let key = keychain.read()
+        return (key, key != nil)
     }
 
     /// Returns true if the key is in the Keychain only. If the Keychain can't be

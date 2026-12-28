@@ -522,18 +522,17 @@ struct ContentView: View {
 
     // MARK: - Footer
 
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+    }
+
     private var footer: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                if let data = service.usageData {
-                    Text("Updated \(data.lastUpdatedFormatted)")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                } else {
-                    Text("Not yet updated")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                }
+                Text("\(service.usageData.map { "Updated \($0.lastUpdatedFormatted)" } ?? "Not yet updated")  ·  v\(appVersion)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
                 Text("Refreshes every \(refreshIntervalLabel)  ·  Right-click icon to change")
                     .font(.system(size: 9))
                     .foregroundStyle(Color.primary.opacity(0.25))
