@@ -194,7 +194,7 @@ The app calls Claude's internal REST API directly:
 - `GET /api/organizations/{org_id}/usage` — returns utilization percentages and reset timestamps for all windows (`five_hour`, `seven_day`, `seven_day_sonnet`, `seven_day_omelette`, `extra_usage`)
 - `GET /v1/code/routines/run-budget` — returns daily routine run budget (`used` / `limit`); called automatically after each usage refresh
 
-Auth is via the `sessionKey` cookie, extracted from the login WKWebView after OAuth and stored in `UserDefaults`. All subsequent requests are plain `URLSession` calls — no WKWebView or JS injection at runtime.
+Auth is via the `sessionKey` cookie, extracted from the login WKWebView after OAuth and stored in the Keychain, or in `UserDefaults` if the app is ad-hoc signed (see [SECURITY.md](SECURITY.md)). All subsequent requests are plain `URLSession` calls — no WKWebView or JS injection at runtime.
 
 ### Session persistence
 

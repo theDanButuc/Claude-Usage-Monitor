@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import WebKit
 import os
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -28,13 +29,33 @@ final class ClaudeAPIService: ObservableObject {
 
     // MARK: - Persisted credentials
 
+    private let keyStore = SessionKeyStore()
+
+    /// Read from the store once at launch, then kept in memory.
     var sessionKey: String? {
-        get { UserDefaults.standard.string(forKey: "claudeSessionKey") }
-        set {
+        didSet {
             // A new login may belong to a different account: drop the cached
             // organization so it is resolved again for this key.
-            if newValue != sessionKey { orgId = nil }
-            UserDefaults.standard.set(newValue, forKey: "claudeSessionKey")
+            if oldValue != sessionKey { orgId = nil }
+            if let sessionKey {
+                if keyStore.save(sessionKey) { Self.removeSessionKeyCookie() }
+            } else {
+                keyStore.remove()
+            }
+        }
+    }
+
+    /// The login window's cookie file holds the same key unencrypted. The app
+    /// doesn't need that copy once the key is in the Keychain.
+    private static func removeSessionKeyCookie() {
+        let dataStore = WKWebsiteDataStore.default()
+        // Without a web view the cookie list is empty until WebKit's network
+        // process runs. Fetching the data records starts it.
+        dataStore.fetchDataRecords(ofTypes: [WKWebsiteDataTypeCookies]) { _ in
+            let cookieStore = dataStore.httpCookieStore
+            cookieStore.getAllCookies { cookies in
+                for cookie in cookies where cookie.name == "sessionKey" { cookieStore.delete(cookie) }
+            }
         }
     }
 
@@ -48,6 +69,10 @@ final class ClaudeAPIService: ObservableObject {
         config.httpCookieAcceptPolicy = .never    // we manage cookies manually via header
         config.httpShouldSetCookies   = false
         self.urlSession = URLSession(configuration: config)
+
+        let stored = keyStore.load()
+        sessionKey = stored.key   // didSet doesn't run during init
+        if stored.movedToKeychain { Self.removeSessionKeyCookie() }
     }
 
     // MARK: - Public API

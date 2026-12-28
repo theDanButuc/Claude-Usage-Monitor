@@ -13,8 +13,11 @@ ClaudeUsageMonitor reads your usage by calling Claude.ai's internal API directly
 
 **What it stores on your Mac**
 
-- After you sign in, the app saves your Claude.ai session key (the `sessionKey` cookie) in its preferences: `~/Library/Preferences/com.yourname.ClaudeUsageMonitor.plist`. **The key is not encrypted.** Other software running under your macOS user account could read it and use your Claude.ai session. Moving it to the Keychain is planned in [#22](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/22).
-- The login window keeps its cookies in the app's own data folders under `~/Library`.
+- After you sign in, the app saves your Claude.ai session key (the `sessionKey` cookie). Where depends on how your copy is signed:
+  - **Signed with a Developer ID:** in the macOS Keychain, encrypted. macOS lets only this app read it. A key saved by an older version is moved there at the first launch, and the unencrypted copies are deleted.
+  - **Ad-hoc signed (all releases up to v2.3.4, and local builds):** in the app's preferences, `~/Library/Preferences/com.yourname.ClaudeUsageMonitor.plist`, and in the login window's cookies. **These copies are not encrypted.** Other software running under your macOS user account could read them and use your Claude.ai session. macOS doesn't give ad-hoc signed apps access to this part of the Keychain.
+  - To check your copy, run `codesign -dv /Applications/ClaudeUsageMonitor.app`. `Signature=adhoc` means ad-hoc.
+- The login window keeps its other cookies in the app's own data folders under `~/Library`.
 - The app never reads or saves your password. You type it into the sign-in page itself.
 
 **What it connects to**
@@ -27,9 +30,9 @@ It has no analytics and no server of its own, and it doesn't need an API key.
 
 **How to remove your data**
 
-1. Quit the app.
-2. In a browser, sign out of all devices from your Claude.ai settings if you think the session key was exposed. Deleting the app doesn't end the session.
-3. Delete the app, then its data:
+1. In a browser, sign out of all devices from your Claude.ai settings. This ends the session, which deleting the app doesn't do.
+2. Choose **Refresh Now** in the app. Claude.ai refuses the old key, so the app deletes it, from the Keychain too, and opens the login window.
+3. Quit the app, delete it, then delete its data:
 
 ```bash
 defaults delete com.yourname.ClaudeUsageMonitor
