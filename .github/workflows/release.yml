@@ -72,8 +72,11 @@ jobs:
           TEAM_ID="$(codesign -dv "$DMG" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
           AUTH=(--apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD")
           xcrun notarytool submit "$DMG" "${AUTH[@]}" --wait --timeout 30m --output-format json | tee "$RUNNER_TEMP/notary.json"
+          # Empty if the upload itself failed, e.g. because of wrong credentials.
+          ID="$(jq -r '.id // empty' "$RUNNER_TEMP/notary.json")"
+          [ -n "$ID" ] || { echo "::error::Apple did not accept the upload, see the message above"; exit 1; }
           if [ "$(jq -r .status "$RUNNER_TEMP/notary.json")" != Accepted ]; then
-            xcrun notarytool log "$(jq -r .id "$RUNNER_TEMP/notary.json")" "${AUTH[@]}"
+            xcrun notarytool log "$ID" "${AUTH[@]}"
             exit 1
           fi
           xcrun stapler staple "$DMG"
