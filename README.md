@@ -1,4 +1,4 @@
-# ClaudeUsageMonitor · v2.3.4
+# ClaudeUsageMonitor · v2.4.0
 
 A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usage in real time — no API key needed.
 
@@ -7,6 +7,10 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 ---
 
 ## Changelog
+
+### v2.4.0
+- **Signed and notarized by Apple** — macOS no longer blocks the app the first time you open it ([#33](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/33))
+- **Session key in the Keychain** — the key that keeps you signed in is now stored encrypted in the macOS Keychain; it is moved there at the first launch and the unencrypted copies are deleted ([#22](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/22)). If you go back to an older version, you need to log in again
 
 ### v2.3.4
 - **Updates install properly** — "Quit & Install" quits the app so Finder can replace it, and the new version starts by itself; before, the update could fail and be offered again until a restart ([#27](https://github.com/theDanButuc/Claude-Usage-Monitor/issues/27)). To update to this version, quit the app first, then drag the new one to Applications
@@ -88,24 +92,9 @@ Download the latest **ClaudeUsageMonitor.dmg** from the [Releases page](https://
 1. Double-click `ClaudeUsageMonitor.dmg` to mount it
 2. Drag **ClaudeUsageMonitor** into the **Applications** folder shortcut
 
-### Step 3 — First launch (Gatekeeper bypass)
+### Step 3 — First launch
 
-Because the app is **ad-hoc signed** (not yet notarized with an Apple Developer ID), macOS will block it on first open.
-
-**Do this once:**
-
-```
-Right-click ClaudeUsageMonitor.app → Open → Open
-```
-
-Or via Terminal:
-
-```bash
-xattr -cr /Applications/ClaudeUsageMonitor.app
-open /Applications/ClaudeUsageMonitor.app
-```
-
-> You will **not** need to do this again after the first successful launch.
+Open **ClaudeUsageMonitor** from Applications. The app is signed and notarized by Apple. macOS may ask once if you want to open an app downloaded from the internet: click **Open**.
 
 ### Step 4 — Log in to Claude
 
@@ -206,7 +195,7 @@ On first launch a browser window opens so you can log in to Claude.ai. The `sess
 
 | Symptom | Fix |
 |---------|-----|
-| "Cannot be opened because the developer cannot be verified" | Right-click → Open, or run `xattr -cr /Applications/ClaudeUsageMonitor.app` |
+| macOS says it can't verify the app or its developer | You have v2.3.4 or older, which isn't notarized. Install the [latest version](https://github.com/theDanButuc/Claude-Usage-Monitor/releases/latest) |
 | Login window appears again | Your Claude session expired — log in again. If you closed the window, click the menu bar icon to reopen it |
 | All bars show 0% | Normal at the start of a new session or weekly window. If claude.ai shows a different value, use **Refresh Now** |
 | Sonnet bar not visible | Only shown on Max plan accounts, once usage is above 0% |
@@ -230,6 +219,7 @@ ClaudeUsageMonitor/
 │   │   └── UsageData.swift           # Data model + computed helpers
 │   ├── Services/
 │   │   ├── ClaudeAPIService.swift    # URLSession-based API client (replaces WebScrapingService)
+│   │   ├── SessionKeyStore.swift     # Session key storage (Keychain)
 │   │   ├── WebScrapingService.swift  # Empty, kept for the Xcode project
 │   │   └── UpdateService.swift       # GitHub Releases update check
 │   ├── Views/
@@ -243,7 +233,7 @@ ClaudeUsageMonitor/
 │   └── make_icon.swift               # Icon generator (Swift script)
 ├── screenshots/                      # Images used in this README
 ├── .github/workflows/
-│   ├── release.yml                   # CI: build & publish DMG on git tag
+│   ├── release.yml                   # CI: build, sign, notarize & publish DMG on git tag
 │   └── update-homebrew-tap.yml       # CI: update Homebrew cask after release
 ├── ClaudeUsageMonitor.xcodeproj/      # Xcode project
 └── .gitignore
