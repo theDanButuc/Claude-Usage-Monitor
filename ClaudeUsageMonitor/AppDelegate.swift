@@ -1,7 +1,7 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 import Combine
-import UserNotifications
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
@@ -10,10 +10,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var loginWindowController: LoginWindowController?
     private var refreshTimer: Timer?
     private var updateCheckTimer: Timer?
+    private var staleCheckTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
 
     private let service       = ClaudeAPIService.shared
-    private let notifications = NotificationService.shared
     private let updater       = UpdateService.shared
 
     private var usageHistory: [(date: Date, pct: Double)] = []
@@ -36,7 +36,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
-        notifications.requestPermission()
         setupStatusItem()
         setupPopover()
         observeService()
@@ -169,6 +168,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         intervalItem.submenu = intervalMenu
         menu.addItem(intervalItem)
 
+        let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        loginItem.target = self
+        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(loginItem)
+
         menu.addItem(.separator())
 
         let refreshItem = NSMenuItem(title: "Refresh Now", action: #selector(refreshNow), keyEquivalent: "r")
@@ -198,6 +202,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         service.selectOrganization(id)
     }
 
+    /// macOS keeps this setting, not the app: it can also be changed in System
+    /// Settings → General → Login Items.
+    @objc private func toggleLaunchAtLogin() {
+        let loginItem = SMAppService.mainApp
+        do {
+            if loginItem.status == .enabled {
+                try loginItem.unregister()
+            } else {
+                try loginItem.register()
+            }
+        } catch {
+            NSLog("[LaunchAtLogin] %@", error.localizedDescription)
+        }
+        // Turned off in System Settings: only the user can allow it again there.
+        if loginItem.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+
     @objc private func refreshNow() {
         service.refresh()
     }
@@ -209,10 +230,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .environmentObject(service)
             .environmentObject(updater)
         let hostingController = NSHostingController(rootView: rootView)
+        // Size the popover to its content. With a fixed height, shorter content was
+        // centered and left empty strips above the header and below the footer (issue #8).
+        hostingController.sizingOptions = [.preferredContentSize]
         hostingController.view.wantsLayer = true
 
         popover = NSPopover()
-        popover.contentSize           = NSSize(width: 320, height: 380)
         popover.behavior              = .transient
         popover.animates              = true
         popover.contentViewController = hostingController
@@ -240,7 +263,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // Startup or an organization switch: the next numbers don't
                     // continue the previous ones.
                     self.usageHistory.removeAll()
-                    self.notifications.forgetResetDate()
                     self.updateIcon(data: nil)
                     return
                 }
@@ -256,7 +278,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 var enriched = data
                 enriched.usageHistory = self.usageHistory
                 self.updateIcon(data: enriched)
-                self.notifications.checkAndNotify(data: enriched)
             }
             .store(in: &cancellables)
 
@@ -272,12 +293,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startApp() {
         service.initialLoad()
         restartTimer()
+        // New data redraws the menu bar label, but data gets old when none arrives,
+        // so redraw it regularly for the ⚠ to show up (issue #23).
+        staleCheckTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.updateIcon(data: self.service.usageData)
+        }
     }
 
     private func restartTimer() {
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { [weak self] _ in
-            self?.service.refresh()
+            // Signed out: a refresh would only bring the login window back up, even
+            // after the user closed it. Clicking the menu bar icon still opens it.
+            guard let self, !self.service.needsLogin else { return }
+            self.service.refresh()
         }
     }
 

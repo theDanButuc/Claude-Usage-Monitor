@@ -4,9 +4,18 @@
 # Works with only Xcode Command Line Tools installed (no Xcode.app required).
 #
 # Usage:
-#   ./scripts/build.sh             # builds current arch
-#   ./scripts/build.sh --version 1.2.0
+#   ./scripts/build.sh             # local dev build, e.g. 2.3.2-dev+f82f9cf
 #   ./scripts/build.sh --universal  # arm64 + x86_64 fat binary
+#   ./scripts/build.sh --version 1.2.0   # release version — used by CI from the git tag
+#
+# Releases are built by GitHub Actions (.github/workflows/release.yml), which
+# passes the version from the pushed tag. Local builds without --version get a
+# "-dev" version so they can never pass for a release, and the app does not
+# offer them release updates.
+#
+# Signing: ad-hoc by default. Set both variables for a Developer ID build:
+#   SIGN_IDENTITY         certificate name or SHA-1 hash
+#   PROVISIONING_PROFILE  path to the matching .provisionprofile
 set -euo pipefail
 
 # ── Configuration ────────────────────────────────────────────────────────────
@@ -18,8 +27,10 @@ DIST_DIR="$PROJECT_DIR/dist"
 
 APP_NAME="ClaudeUsageMonitor"
 BUNDLE_ID="com.yourname.ClaudeUsageMonitor"
-VERSION="1.5.0"
+VERSION=""   # empty → derived dev version, see below
 UNIVERSAL=false
+SIGN_IDENTITY="${SIGN_IDENTITY:-}"
+PROVISIONING_PROFILE="${PROVISIONING_PROFILE:-}"
 
 # ── Parse args ────────────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
@@ -29,6 +40,22 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unknown option: $1"; exit 1 ;;
   esac
 done
+
+# ── Version ───────────────────────────────────────────────────────────────────
+if [[ -z "$VERSION" ]]; then
+  # Latest release tag + commit, e.g. 2.3.2-dev+f82f9cf (".dirty" if uncommitted changes)
+  BASE_TAG="$(git -C "$PROJECT_DIR" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)"
+  SHA="$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  DIRTY=""
+  if ! git -C "$PROJECT_DIR" diff --quiet HEAD 2>/dev/null; then DIRTY=".dirty"; fi
+  VERSION="${BASE_TAG#v}-dev+${SHA}${DIRTY}"
+elif [[ -z "${CI:-}" ]]; then
+  echo "⚠  Building a release-numbered version ($VERSION) locally."
+  echo "   Releases should come from GitHub Actions: push a v$VERSION tag instead."
+  echo ""
+fi
+# CFBundleVersion stays purely numeric (2.3.2-dev+abc → 2.3.2)
+BUNDLE_VERSION="${VERSION%%[-+]*}"
 
 SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
 HOST_ARCH="$(uname -m)"   # arm64 or x86_64
@@ -54,7 +81,6 @@ SWIFT_FLAGS=(
   -framework SwiftUI
   -framework AppKit
   -framework WebKit
-  -framework UserNotifications
   -framework Combine
   -framework Foundation
 )
@@ -106,7 +132,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>${VERSION}</string>
+    <string>${BUNDLE_VERSION}</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>NSHighResolutionCapable</key>
@@ -131,9 +157,52 @@ if [ -f "$SOURCE_DIR/Assets/MenuBarIcon.png" ]; then
   echo "✔ Menu bar icon copied"
 fi
 
-# ── Ad-hoc code sign ─────────────────────────────────────────────────────────
-codesign --force --deep --sign - "$APP_BUNDLE"
-echo "✔ Signed (ad-hoc)"
+# ── Code sign ─────────────────────────────────────────────────────────────────
+if [[ -n "$SIGN_IDENTITY" ]]; then
+  if [[ ! -f "$PROVISIONING_PROFILE" ]]; then
+    echo "✘ SIGN_IDENTITY needs PROVISIONING_PROFILE: macOS refuses to start an app"
+    echo "  with Keychain entitlements and no matching profile."
+    exit 1
+  fi
+  PROFILE_PLIST="$BUILD_DIR/profile.plist"
+  security cms -D -i "$PROVISIONING_PROFILE" -o "$PROFILE_PLIST"
+  TEAM_ID="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$PROFILE_PLIST")"
+  PROFILE_APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$PROFILE_PLIST")"
+  rm "$PROFILE_PLIST"
+  # Unquoted on purpose: the profile's ID can be a wildcard such as TEAMID.*
+  # shellcheck disable=SC2053
+  if [[ "$TEAM_ID.$BUNDLE_ID" != $PROFILE_APP_ID ]]; then
+    echo "✘ The profile is for $PROFILE_APP_ID, not $TEAM_ID.$BUNDLE_ID"
+    exit 1
+  fi
+
+  # The access group ties the app's Keychain items to the Team ID.
+  ENTITLEMENTS="$BUILD_DIR/$APP_NAME.entitlements"
+  cat > "$ENTITLEMENTS" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.application-identifier</key>
+    <string>${TEAM_ID}.${BUNDLE_ID}</string>
+    <key>com.apple.developer.team-identifier</key>
+    <string>${TEAM_ID}</string>
+    <key>keychain-access-groups</key>
+    <array>
+        <string>${TEAM_ID}.${BUNDLE_ID}</string>
+    </array>
+</dict>
+</plist>
+PLIST
+  cp "$PROVISIONING_PROFILE" "$APP_BUNDLE/Contents/embedded.provisionprofile"
+  codesign --force --sign "$SIGN_IDENTITY" --options runtime --timestamp \
+    --entitlements "$ENTITLEMENTS" "$APP_BUNDLE"
+  codesign --verify --strict "$APP_BUNDLE"
+  echo "✔ Signed (team $TEAM_ID)"
+else
+  codesign --force --deep --sign - "$APP_BUNDLE"
+  echo "✔ Signed (ad-hoc)"
+fi
 
 # ── Create DMG ────────────────────────────────────────────────────────────────
 mkdir -p "$DIST_DIR"
@@ -154,6 +223,9 @@ hdiutil create \
   "$DMG_PATH"
 
 rm -rf "$STAGING"
+if [[ -n "$SIGN_IDENTITY" ]]; then
+  codesign --force --sign "$SIGN_IDENTITY" --timestamp "$DMG_PATH"
+fi
 
 echo "✔ DMG created"
 echo ""
@@ -163,5 +235,7 @@ echo "│  App : $APP_BUNDLE"
 echo "│  DMG : $DMG_PATH"
 echo "├──────────────────────────────────────────────────────────┤"
 echo "│  Install: open the DMG and drag to Applications."
-echo "│  First launch: right-click → Open (app is unsigned)."
+if [[ -z "$SIGN_IDENTITY" ]]; then
+  echo "│  First launch: right-click → Open (app is ad-hoc signed)."
+fi
 echo "└──────────────────────────────────────────────────────────┘"

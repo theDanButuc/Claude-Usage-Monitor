@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import WebKit
 import os
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -46,16 +47,56 @@ final class ClaudeAPIService: ObservableObject {
 
     // MARK: - Persisted credentials
 
+    private let keyStore = SessionKeyStore()
+
+    /// Read from the store once at launch, then kept in memory.
     var sessionKey: String? {
-        get { UserDefaults.standard.string(forKey: "claudeSessionKey") }
-        set {
+        didSet {
             // A new login may belong to a different account: drop the cached
             // organization so it is resolved again for this key.
-            if newValue != sessionKey {
+            if oldValue != sessionKey {
                 orgId = nil
                 organizations = []
             }
-            UserDefaults.standard.set(newValue, forKey: "claudeSessionKey")
+            if let sessionKey {
+                if keyStore.save(sessionKey) {
+                    Self.removeLoginWindowCopies()
+                    // Again once WebKit has finished writing the sign-in page.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                        if self?.sessionKey == sessionKey { Self.removeLoginWindowCopies() }
+                    }
+                }
+            } else {
+                keyStore.remove()
+            }
+        }
+    }
+
+    /// The login window's cookie file holds the same key unencrypted, in
+    /// `sessionKey` and in `sessionKeyV3`, and its page cache can hold the response
+    /// that set them. The app doesn't need those copies once the key is in the
+    /// Keychain.
+    private static func removeLoginWindowCopies() {
+        let dataStore = WKWebsiteDataStore.default()
+        dataStore.removeData(ofTypes: [WKWebsiteDataTypeDiskCache], modifiedSince: .distantPast) {}
+        // Without a web view the cookie list is empty until WebKit's network
+        // process runs. Fetching the data records starts it.
+        dataStore.fetchDataRecords(ofTypes: [WKWebsiteDataTypeCookies]) { _ in
+            let cookieStore = dataStore.httpCookieStore
+            cookieStore.getAllCookies { cookies in
+                for cookie in cookies where cookie.name.hasPrefix("sessionKey") { cookieStore.delete(cookie) }
+            }
+        }
+    }
+
+    /// Versions up to v2.4.0 let URLSession cache requests on disk, with the
+    /// session key in their headers. Must run before anything opens the cache.
+    private static func removeDiskCache() {
+        guard let id = Bundle.main.bundleIdentifier,
+              let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        else { return }
+        for file in ["Cache.db", "Cache.db-wal", "Cache.db-shm", "fsCachedData"] {
+            try? FileManager.default.removeItem(at: caches.appendingPathComponent(id).appendingPathComponent(file))
         }
     }
 
@@ -75,10 +116,15 @@ final class ClaudeAPIService: ObservableObject {
     private var pendingOrgId: String?
 
     private init() {
-        let config = URLSessionConfiguration.default
+        Self.removeDiskCache()
+        let config = URLSessionConfiguration.ephemeral   // writes nothing to disk
         config.httpCookieAcceptPolicy = .never    // we manage cookies manually via header
         config.httpShouldSetCookies   = false
         self.urlSession = URLSession(configuration: config)
+
+        let stored = keyStore.load()
+        sessionKey = stored.key   // didSet doesn't run during init
+        if stored.inKeychain { Self.removeLoginWindowCopies() }
     }
 
     // MARK: - Public API
@@ -183,11 +229,7 @@ final class ClaudeAPIService: ObservableObject {
             self.log.info("GET /organizations → \(status.map(String.init) ?? "no response", privacy: .public)")
 
             if status == 401 || status == 403 {
-                DispatchQueue.main.async {
-                    self.sessionKey = nil
-                    self.isLoading = false
-                    self.needsLogin = true
-                }
+                DispatchQueue.main.async { self.logOut(rejectedKey: sessionKey) }
                 completion([], nil)
                 return
             }
@@ -316,15 +358,17 @@ final class ClaudeAPIService: ObservableObject {
 
                 switch status {
                 case 401:
-                    self.logOut()
+                    self.logOut(rejectedKey: sessionKey)
                     return
                 case 403, 404:
-                    // 403 on one org can just mean "not your chat org"; only treat
-                    // it as an expired session when no other org is left to try.
+                    // 403 on one org can just mean "not your chat org". When no org
+                    // is left to try, /organizations has just accepted this key, so
+                    // the session is fine and signing in again would not help.
                     if tryAnotherOrg() { return }
-                    if status == 403 { self.logOut(); return }
                     self.isLoading = false
-                    self.errorMessage = "Could not find usage data for this account (HTTP 404)"
+                    self.errorMessage = status == 403
+                        ? "Claude.ai refused access to this account's usage (HTTP 403)"
+                        : "Could not find usage data for this account (HTTP 404)"
                     return
                 case 200:
                     break
@@ -363,7 +407,13 @@ final class ClaudeAPIService: ObservableObject {
         }.resume()
     }
 
-    private func logOut() {
+    /// The last key the server refused. WebKit's cookie store still holds it, so
+    /// the login window must not take it for a new sign-in: that closed the
+    /// window, failed again and reopened it, over and over (issue #4).
+    private(set) var rejectedSessionKey: String?
+
+    private func logOut(rejectedKey: String) {
+        rejectedSessionKey = rejectedKey
         isLoading  = false
         sessionKey = nil      // also clears the cached orgId
         needsLogin = true

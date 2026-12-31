@@ -4,28 +4,133 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+  # Test run: builds, signs and notarizes, but doesn't publish a release.
+  # The DMG is attached to the run.
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     name: Build DMG
     runs-on: macos-latest
+    # Holds the signing secrets. Every run waits for the owner's approval.
+    environment: release
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # test runs take their version from the latest tag
+
+      - name: Import signing certificate and profile
+        env:
+          CERT_P12_BASE64: ${{ secrets.DEVELOPER_ID_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          # Never fall back to an ad-hoc release.
+          for name in CERT_P12_BASE64 CERT_PASSWORD PROFILE_BASE64; do
+            [ -n "${!name}" ] || { echo "::error::Signing secret missing: $name"; exit 1; }
+          done
+          CERT="$RUNNER_TEMP/cert.p12"
+          PROFILE="$RUNNER_TEMP/app.provisionprofile"
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          printf '%s' "$CERT_P12_BASE64" | base64 --decode > "$CERT"
+          printf '%s' "$PROFILE_BASE64" | base64 --decode > "$PROFILE"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERT" -P "$CERT_PASSWORD" -f pkcs12 -k "$KEYCHAIN" -T /usr/bin/codesign
+          rm "$CERT"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/Developer ID Application/ { print $2; exit }')"
+          [ -n "$IDENTITY" ] || { echo "::error::No valid Developer ID Application certificate in the .p12"; exit 1; }
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "PROVISIONING_PROFILE=$PROFILE" >> "$GITHUB_ENV"
 
       - name: Build universal DMG
         run: |
-          VERSION="${GITHUB_REF#refs/tags/v}"
-          bash scripts/build.sh --version "$VERSION" --universal
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            bash scripts/build.sh --version "${GITHUB_REF#refs/tags/v}" --universal
+          else
+            bash scripts/build.sh --universal
+          fi
+
+      - name: Notarize
+        env:
+          APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          APP_PASSWORD: ${{ secrets.NOTARY_APP_PASSWORD }}
+        run: |
+          DMG="$(ls dist/*.dmg)"
+          TEAM_ID="$(codesign -dv "$DMG" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+          AUTH=(--apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD")
+          xcrun notarytool submit "$DMG" "${AUTH[@]}" --wait --timeout 30m --output-format json | tee "$RUNNER_TEMP/notary.json"
+          # Empty if the upload itself failed, e.g. because of wrong credentials.
+          ID="$(jq -r '.id // empty' "$RUNNER_TEMP/notary.json")"
+          [ -n "$ID" ] || { echo "::error::Apple did not accept the upload, see the message above"; exit 1; }
+          if [ "$(jq -r .status "$RUNNER_TEMP/notary.json")" != Accepted ]; then
+            xcrun notarytool log "$ID" "${AUTH[@]}"
+            exit 1
+          fi
+          xcrun stapler staple "$DMG"
+
+      - name: Check the app that users will get
+        run: |
+          MOUNT="$RUNNER_TEMP/dmg"
+          hdiutil attach dist/*.dmg -nobrowse -readonly -mountpoint "$MOUNT" -quiet
+          cp -R "$MOUNT/ClaudeUsageMonitor.app" "$RUNNER_TEMP/"
+          hdiutil detach "$MOUNT" -quiet
+          APP="$RUNNER_TEMP/ClaudeUsageMonitor.app"
+          spctl --assess --type execute --verbose=2 "$APP"
+          # macOS kills the app at launch if its entitlements have no valid profile.
+          "$APP/Contents/MacOS/ClaudeUsageMonitor" &
+          PID=$!
+          sleep 5
+          kill -0 "$PID" || { echo "::error::The signed app doesn't start"; exit 1; }
+          kill "$PID"
+
+      - name: Remove signing files
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/app.provisionprofile"
+
+      - name: Attach the DMG to the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: dist/*.dmg
+          retention-days: 7
+
+  # Separate job: only this one can write to the repository, and it has no
+  # access to the signing secrets.
+  publish:
+    name: Publish release
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the DMG
+        uses: actions/download-artifact@v4
+        with:
+          name: dmg
+          path: dist
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: "Claude Usage Monitor ${{ github.ref_name }}"
+          fail_on_unmatched_files: true
           files: dist/ClaudeUsageMonitor-${{ github.ref_name }}.dmg
           generate_release_notes: true
           body: |
@@ -33,7 +138,6 @@ jobs:
 
             1. Download **ClaudeUsageMonitor-${{ github.ref_name }}.dmg** below
             2. Open the DMG and drag **ClaudeUsageMonitor** to **Applications**
-            3. **First launch only:** right-click the app → **Open** (required because the app is not notarized)
 
             ## What's new
             <!-- auto-generated from commits below -->

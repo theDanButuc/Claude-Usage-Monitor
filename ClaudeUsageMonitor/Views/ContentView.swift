@@ -99,7 +99,6 @@ struct ContentView: View {
                 if let msg = service.errorMessage, service.usageData != nil {
                     errorBanner(msg)
                 }
-                tipsSection
                 barsSection
             }
         }
@@ -178,10 +177,10 @@ struct ContentView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.primary)
                     Spacer()
-                    Button("Open & Install") {
-                        NSWorkspace.shared.open(localURL)
-                        updater.updateState = .none
+                    Button("Quit & Install") {
+                        updater.install(from: localURL)
                     }
+                    .help("Opens the update and quits. Drag the app to Applications; the new version starts by itself.")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.green)
                     .buttonStyle(.plain)
@@ -265,22 +264,6 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
-    }
-
-    // MARK: - Tips section
-
-    private var tipsSection: some View {
-        Group {
-            if let tips = service.usageData?.currentTips, !tips.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(tips.enumerated()), id: \.offset) { _, tip in
-                        TipRowView(tip: tip)
-                    }
-                }
-                .padding(.horizontal, 4)
-                .padding(.bottom, 6)
-            }
-        }
     }
 
     // MARK: - Bars section
@@ -539,18 +522,17 @@ struct ContentView: View {
 
     // MARK: - Footer
 
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+    }
+
     private var footer: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                if let data = service.usageData {
-                    Text("Updated \(data.lastUpdatedFormatted)")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                } else {
-                    Text("Not yet updated")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                }
+                Text("\(service.usageData.map { "Updated \($0.lastUpdatedFormatted)" } ?? "Not yet updated")  ·  v\(appVersion)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
                 Text("Refreshes every \(refreshIntervalLabel)  ·  Right-click icon to change")
                     .font(.system(size: 9))
                     .foregroundStyle(Color.primary.opacity(0.25))
@@ -561,14 +543,9 @@ struct ContentView: View {
             Button {
                 service.refresh()
             } label: {
+                // Not animated: a repeating animation here also animated the button's
+                // position (issue #8). The usage card shows a spinner while loading.
                 Image(systemName: "arrow.clockwise")
-                    .rotationEffect(service.isLoading ? .degrees(360) : .zero)
-                    .animation(
-                        service.isLoading
-                            ? .linear(duration: 1).repeatForever(autoreverses: false)
-                            : .default,
-                        value: service.isLoading
-                    )
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
