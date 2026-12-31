@@ -224,7 +224,7 @@ struct ContentView: View {
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
-            Button("Retry") { service.refresh() }
+            Button("Retry") { service.retry() }
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.orange)
                 .buttonStyle(.plain)

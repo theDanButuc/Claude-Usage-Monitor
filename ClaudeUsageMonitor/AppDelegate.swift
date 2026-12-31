@@ -135,10 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let orgItem = NSMenuItem(title: "Organization", action: nil, keyEquivalent: "")
             let orgMenu = NSMenu()
             for org in orgs {
-                // Same name twice: add the end of the ID so they can be told apart
-                let isDuplicate = orgs.filter { $0.name == org.name }.count > 1
-                let title = isDuplicate ? "\(org.name) (…\(org.id.suffix(4)))" : org.name
-                let item = NSMenuItem(title: title, action: #selector(selectOrganization(_:)), keyEquivalent: "")
+                let item = NSMenuItem(title: service.title(of: org), action: #selector(selectOrganization(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = org.id
                 item.state = org.id == service.currentOrgId ? .on : .off
