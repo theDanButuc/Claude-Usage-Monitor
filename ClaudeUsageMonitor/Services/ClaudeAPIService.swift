@@ -305,6 +305,9 @@ final class ClaudeAPIService: ObservableObject {
             // A late response must not fill the menu with a previous account's list.
             guard self.sessionKey == sessionKey else { return }
             self.organizations = list
+            // The account left the chosen organization: it can't be tried again,
+            // so the fallback message would stay until the next launch.
+            if !list.contains(where: { $0.id == self.chosenOrgId }) { self.chosenOrgFellBack = false }
         }
     }
 
