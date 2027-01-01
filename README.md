@@ -1,4 +1,4 @@
-# ClaudeUsageMonitor · v2.4.2
+# ClaudeUsageMonitor · v2.4.3
 
 A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usage in real time — no API key needed.
 
@@ -7,6 +7,9 @@ A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usag
 ---
 
 ## Changelog
+
+### v2.4.3
+- **Choose your organization** — if your account belongs to more than one organization (e.g. personal + Team), right-click the menu bar icon and use the **Organization** submenu to choose whose usage is shown. If that organization's usage can't be loaded, the app shows another one and says so; contributed by [nrandersen](https://github.com/nrandersen) ([#13](https://github.com/theDanButuc/Claude-Usage-Monitor/pull/13)), with a follow-up fix in [#39](https://github.com/theDanButuc/Claude-Usage-Monitor/pull/39)
 
 ### v2.4.2
 - **Launch at Login** — right-click the menu bar icon and choose **Launch at Login** to start the app when you log in to your Mac; off by default
