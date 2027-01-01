@@ -143,6 +143,7 @@ The menu bar shows two percentages next to the icon:
 **Right-click** the icon for a quick context menu:
 
 - Current usage and reset countdown at a glance
+- **Organization** submenu — choose whose usage is shown, if your account belongs to more than one organization (persisted across launches)
 - **Refresh Interval** submenu — choose 30s / 1m / 2m / 5m / 10m (persisted across launches)
 - **Launch at Login** — start the app when you log in to your Mac (off by default)
 - **Refresh Now** — immediate refresh

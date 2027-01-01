@@ -13,9 +13,33 @@ final class ClaudeAPIService: ObservableObject {
     static let shared = ClaudeAPIService()
 
     @Published var usageData: UsageData?
-    @Published var isLoading  = false
+    @Published var isLoading  = false {
+        didSet {
+            // An organization picked while a request was in flight: apply it now.
+            if !isLoading, let id = pendingOrgId {
+                DispatchQueue.main.async { self.selectOrganization(id) }
+            }
+        }
+    }
     @Published var needsLogin = false
     @Published var errorMessage: String?
+
+    struct Organization {
+        let id: String
+        let name: String
+    }
+
+    /// The account's organizations, for the menu's Organization submenu.
+    @Published private(set) var organizations: [Organization] = []
+
+    func title(of org: Organization) -> String {
+        // Same name twice: add the end of the ID so they can be told apart
+        let isDuplicate = organizations.filter { $0.name == org.name }.count > 1
+        return isDuplicate ? "\(org.name) (…\(org.id.suffix(4)))" : org.name
+    }
+
+    /// The organization whose usage is shown.
+    var currentOrgId: String? { orgId }
 
     var onLoginSuccess: (() -> Void)?
 
@@ -36,7 +60,11 @@ final class ClaudeAPIService: ObservableObject {
         didSet {
             // A new login may belong to a different account: drop the cached
             // organization so it is resolved again for this key.
-            if oldValue != sessionKey { orgId = nil }
+            if oldValue != sessionKey {
+                orgId = nil
+                organizations = []
+                chosenOrgFellBack = false
+            }
             if let sessionKey {
                 if keyStore.save(sessionKey) {
                     Self.removeLoginWindowCopies()
@@ -84,6 +112,23 @@ final class ClaudeAPIService: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "claudeOrgId") }
     }
 
+    /// The organization the user picked in the menu. Unlike `orgId` it survives
+    /// a new login, so the pick is tried first when the org is resolved again.
+    private var chosenOrgId: String? {
+        get { UserDefaults.standard.string(forKey: "claudeChosenOrgId") }
+        set { UserDefaults.standard.set(newValue, forKey: "claudeChosenOrgId") }
+    }
+
+    /// Picked while a request was in flight; applied when it finishes.
+    private var pendingOrgId: String?
+
+    /// The chosen organization was tried and refused, so another one's usage is
+    /// shown. `chosenOrgId` is kept: it is tried again at launch and by `retry`.
+    private var chosenOrgFellBack = false
+
+    /// The organization `usageData` belongs to.
+    private var usageDataOrgId: String?
+
     private init() {
         Self.removeDiskCache()
         let config = URLSessionConfiguration.ephemeral   // writes nothing to disk
@@ -99,6 +144,17 @@ final class ClaudeAPIService: ObservableObject {
     // MARK: - Public API
 
     func initialLoad() {
+        // The chosen organization fell back to another one in an earlier session,
+        // maybe only for a moment: resolve again, which tries it first.
+        if let chosenOrgId, chosenOrgId != orgId { orgId = nil }
+        refresh()
+    }
+
+    /// The error banner's Retry button. After a fallback it tries the chosen
+    /// organization again; a plain refresh would stay on the other one.
+    func retry() {
+        guard !isLoading else { return }
+        if chosenOrgFellBack { orgId = nil }
         refresh()
     }
 
@@ -115,6 +171,23 @@ final class ClaudeAPIService: ObservableObject {
         } else {
             resolveOrganization(sessionKey: key)
         }
+    }
+
+    /// Shows this organization's usage from now on. If it turns out to have
+    /// none, `fetchUsage` falls back to another organization and says so.
+    func selectOrganization(_ id: String) {
+        guard !isLoading else { pendingOrgId = id; return }
+        pendingOrgId = nil
+        chosenOrgId  = id
+        if chosenOrgFellBack {
+            chosenOrgFellBack = false
+            errorMessage = nil    // the fallback message is about the previous choice
+        }
+        guard id != orgId else { return }
+        orgId        = id
+        usageData    = nil    // never show one organization's numbers under another
+        errorMessage = nil
+        refresh()
     }
 
     /// Looks up the account's organizations and tries them in order of how
@@ -205,15 +278,46 @@ final class ClaudeAPIService: ObservableObject {
                 return
             }
 
+            self.publishOrganizations(orgs, sessionKey: sessionKey)
+
             let withIds: [(id: String, chat: Bool)] = orgs.compactMap { org in
                 guard let id = (org["uuid"] as? String) ?? (org["id"] as? String) else { return nil }
                 let caps = org["capabilities"] as? [String] ?? []
                 return (id, caps.contains("chat"))
             }
             // Stable order: chat-capable orgs first, otherwise as the API lists them.
-            let ordered = withIds.filter { $0.chat } + withIds.filter { !$0.chat }
+            var ordered = withIds.filter { $0.chat } + withIds.filter { !$0.chat }
+            // The user's own pick beats the guess.
+            if let chosen = self.chosenOrgId, let i = ordered.firstIndex(where: { $0.id == chosen }) {
+                ordered.insert(ordered.remove(at: i), at: 0)
+            }
             self.log.info("organizations: \(orgs.count, privacy: .public) total, \(withIds.filter { $0.chat }.count, privacy: .public) with chat capability")
             completion(ordered.map(\.id), ordered.isEmpty ? "No organization found for this account" : nil)
+        }.resume()
+    }
+
+    private func publishOrganizations(_ orgs: [[String: Any]], sessionKey: String) {
+        let list: [Organization] = orgs.compactMap { org in
+            guard let id = (org["uuid"] as? String) ?? (org["id"] as? String) else { return nil }
+            return Organization(id: id, name: (org["name"] as? String) ?? id)
+        }
+        DispatchQueue.main.async {
+            // A late response must not fill the menu with a previous account's list.
+            guard self.sessionKey == sessionKey else { return }
+            self.organizations = list
+        }
+    }
+
+    /// Fills the organization list when the org came from the cache, so
+    /// `/organizations` wasn't requested this launch. Menu only: a failure is
+    /// ignored, and the list is requested again after each refresh until it loads.
+    private func loadOrganizationList(sessionKey: String) {
+        let req = makeRequest(path: "/organizations", sessionKey: sessionKey)
+        urlSession.dataTask(with: req) { [weak self] data, response, _ in
+            guard let data, (response as? HTTPURLResponse)?.statusCode == 200,
+                  let orgs = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+            else { return }
+            self?.publishOrganizations(orgs, sessionKey: sessionKey)
         }.resume()
     }
 
@@ -243,6 +347,7 @@ final class ClaudeAPIService: ObservableObject {
             let used  = Int(body["used"]  as? String ?? "") ?? (body["used"]  as? Int ?? 0)
             let limit = Int(body["limit"] as? String ?? "") ?? (body["limit"] as? Int ?? 0)
             DispatchQueue.main.async {
+                guard self.orgId == orgId else { return }   // switched meanwhile
                 self.usageData?.routineRunsUsed  = used
                 self.usageData?.routineRunsLimit = limit
             }
@@ -267,6 +372,7 @@ final class ClaudeAPIService: ObservableObject {
                 // The org is wrong or gone: try the next one, or re-resolve once
                 // if it was the cached org from an earlier session.
                 func tryAnotherOrg() -> Bool {
+                    if orgId == self.chosenOrgId { self.chosenOrgFellBack = true }
                     if !remaining.isEmpty {
                         self.fetchUsage(sessionKey: sessionKey, candidates: remaining, fromCache: false)
                         return true
@@ -327,9 +433,15 @@ final class ClaudeAPIService: ObservableObject {
                 self.log.info("five_hour: \(Self.describeWindow(body["five_hour"]), privacy: .public), seven_day: \(Self.describeWindow(body["seven_day"]), privacy: .public)")
                 self.isLoading    = false
                 self.orgId        = orgId
+                if orgId == self.chosenOrgId { self.chosenOrgFellBack = false }
+                // Another organization than before: nil first, so observers don't
+                // continue the previous one's history.
+                if self.usageDataOrgId != orgId { self.usageData = nil }
+                self.usageDataOrgId = orgId
                 self.usageData    = APIResponseParser.parse(body)
-                self.errorMessage = nil
+                self.errorMessage = self.chosenOrgFellBack ? self.fallbackMessage(shownOrgId: orgId) : nil
                 self.needsLogin   = false
+                if self.organizations.isEmpty { self.loadOrganizationList(sessionKey: sessionKey) }
                 self.fetchRoutineBudget(sessionKey: sessionKey, orgId: orgId)
             }
         }.resume()
@@ -355,6 +467,16 @@ final class ClaudeAPIService: ObservableObject {
         case let w as [String: Any]:  return "utilization=\(w["utilization"] ?? "nil"), resets_at=\(w["resets_at"] is String ? "set" : "nil")"
         default:                      return "unexpected type"
         }
+    }
+
+    /// Shown next to another organization's numbers when the chosen one was refused.
+    private func fallbackMessage(shownOrgId: String) -> String {
+        func quotedTitle(_ id: String?) -> String? {
+            organizations.first { $0.id == id }.map { "“\(title(of: $0))”" }
+        }
+        let chosen = quotedTitle(chosenOrgId) ?? "the chosen organization"
+        let shown  = quotedTitle(shownOrgId) ?? "another organization"
+        return "Could not load usage for \(chosen). Showing \(shown) instead."
     }
 
     /// User-facing text for a non-200 response. Existing usage data is kept, so

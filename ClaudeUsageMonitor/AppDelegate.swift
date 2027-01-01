@@ -129,6 +129,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        // Organization submenu — only when there is something to choose
+        let orgs = service.organizations
+        if orgs.count > 1 {
+            let orgItem = NSMenuItem(title: "Organization", action: nil, keyEquivalent: "")
+            let orgMenu = NSMenu()
+            for org in orgs {
+                let item = NSMenuItem(title: service.title(of: org), action: #selector(selectOrganization(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = org.id
+                item.state = org.id == service.currentOrgId ? .on : .off
+                orgMenu.addItem(item)
+            }
+            orgItem.submenu = orgMenu
+            menu.addItem(orgItem)
+        }
+
         // Refresh interval submenu
         let intervalItem = NSMenuItem(title: "Refresh Interval", action: nil, keyEquivalent: "")
         let intervalMenu  = NSMenu()
@@ -176,6 +192,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func setRefreshInterval(_ sender: NSMenuItem) {
         guard let interval = sender.representedObject as? TimeInterval else { return }
         refreshInterval = interval
+    }
+
+    @objc private func selectOrganization(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        service.selectOrganization(id)
     }
 
     /// macOS keeps this setting, not the app: it can also be changed in System
@@ -236,6 +257,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] data in
                 guard let self else { return }
                 guard let data = data else {
+                    // Startup or an organization switch: the next numbers don't
+                    // continue the previous ones.
+                    self.usageHistory.removeAll()
                     self.updateIcon(data: nil)
                     return
                 }
