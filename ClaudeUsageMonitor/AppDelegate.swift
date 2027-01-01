@@ -184,9 +184,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: "q"
         ))
 
-        // Pop up below the status bar button
-        let origin = NSPoint(x: 0, y: button.bounds.height + 4)
-        menu.popUp(positioning: nil, at: origin, in: button)
+        // Let the system place the menu: at a position of our own it could start
+        // too high, which hid the first items behind a scroll arrow. Set only while
+        // open, because with a menu set a left click would open it too.
+        statusItem.menu = menu
+        button.performClick(nil)
+        statusItem.menu = nil
     }
 
     @objc private func setRefreshInterval(_ sender: NSMenuItem) {
